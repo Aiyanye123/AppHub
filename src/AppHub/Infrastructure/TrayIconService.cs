@@ -145,7 +145,6 @@ public sealed class TrayIconService : IDisposable
 			ShowImageMargin = true,
 			ShowCheckMargin = false,
 			DropShadowEnabled = true,
-			Padding = new Padding(4),
 			Font = MenuFont
 		};
 		contextMenuStrip.Opening += OnMenuOpening;
@@ -289,6 +288,10 @@ public sealed class TrayIconService : IDisposable
 			_menu.ResumeLayout(performLayout: true);
 		}
 		_menu.Location = new DrawingPoint(_menu.Left, bottom - _menu.Height);
+		foreach (TrayMenuItem item in _menu.Items.OfType<TrayMenuItem>())
+		{
+			item.RepositionOpenDropDown();
+		}
 		_menu.Invalidate();
 	}
 
@@ -782,8 +785,13 @@ public sealed class TrayIconService : IDisposable
 		item.Click += delegate
 		{
 			bool running = IsAppRunning(_runningStatuses, app.Id);
-			bool withArgs = !running && (Control.ModifierKeys & Keys.Shift) != 0;
-			TrayAppAction action = running ? TrayAppAction.Activate : TrayAppAction.Launch;
+			if (running)
+			{
+				item.ShowDropDown();
+				return;
+			}
+			bool withArgs = (Control.ModifierKeys & Keys.Shift) != 0;
+			TrayAppAction action = TrayAppAction.Launch;
 			if (withArgs)
 			{
 				action = TrayAppAction.LaunchWithArgs;
@@ -1309,7 +1317,7 @@ public sealed class TrayIconService : IDisposable
 				await CloseAppFromTrayAsync(app, appName, force: true);
 				break;
 			case TrayAppAction.OpenLocation:
-				AppServices.LaunchService.OpenFileLocation(app.Id);
+				await AppServices.LaunchService.OpenFileLocationAsync(app.Id);
 				break;
 			case TrayAppAction.LaunchWithArgs:
 				await LaunchAppIfStoppedAsync(app, appName, withArgs: true);
@@ -1563,7 +1571,7 @@ public sealed class TrayIconService : IDisposable
 
 	private static ToolStripMenuItem CreateMenuItem(string text, float dpiScale)
 	{
-		return new ToolStripMenuItem(text)
+		return new TrayMenuItem(text)
 		{
 			Padding = new Padding(
 				ScaleByDpi(8, dpiScale),
@@ -1577,7 +1585,6 @@ public sealed class TrayIconService : IDisposable
 	private void ApplyMenuAppearance(ContextMenuStrip menu, MenuPalette palette, float dpiScale)
 	{
 		int iconSize = ScaleByDpi(BaseIconSize, dpiScale);
-		int menuPadding = ScaleByDpi(4, dpiScale);
 		TrayMenuRenderer renderer = new TrayMenuRenderer(new TrayMenuColorTable(palette), palette, dpiScale);
 
 		menu.AutoSize = true;
@@ -1587,13 +1594,11 @@ public sealed class TrayIconService : IDisposable
 		menu.ShowImageMargin = true;
 		menu.DropShadowEnabled = true;
 		menu.ImageScalingSize = new DrawingSize(iconSize, iconSize);
-		menu.Padding = new Padding(menuPadding);
 		menu.BackColor = palette.Background;
 		menu.ForeColor = palette.Text;
 		menu.Font = MenuFont;
 
-		ApplyMenuItemAppearance(menu.Items, palette, renderer, iconSize, menuPadding);
-		EnsureDropDownWidthForArrows(menu);
+		ApplyMenuItemAppearance(menu.Items, palette, renderer, iconSize);
 		ApplyNativeDropDownWindowStyle(menu, palette);
 	}
 
@@ -1601,8 +1606,7 @@ public sealed class TrayIconService : IDisposable
 		ToolStripItemCollection items,
 		MenuPalette palette,
 		TrayMenuRenderer renderer,
-		int iconSize,
-		int menuPadding)
+		int iconSize)
 	{
 		foreach (ToolStripItem item in items)
 		{
@@ -1622,11 +1626,9 @@ public sealed class TrayIconService : IDisposable
 						dropDownMenu.ShowCheckMargin = false;
 						dropDownMenu.DropShadowEnabled = true;
 						dropDownMenu.ImageScalingSize = new DrawingSize(iconSize, iconSize);
-						dropDownMenu.Padding = new Padding(menuPadding);
 						dropDownMenu.Margin = Padding.Empty;
 					}
-					ApplyMenuItemAppearance(menuItem.DropDownItems, palette, renderer, iconSize, menuPadding);
-					EnsureDropDownWidthForArrows(menuItem.DropDown);
+					ApplyMenuItemAppearance(menuItem.DropDownItems, palette, renderer, iconSize);
 				}
 			}
 		}
@@ -1645,28 +1647,11 @@ public sealed class TrayIconService : IDisposable
 		return palette.Text;
 	}
 
-	private static void EnsureDropDownWidthForArrows(ToolStripDropDown dropDown)
-	{
-		dropDown.AutoSize = true;
-		dropDown.PerformLayout();
-		int dropDownItemRight = dropDown.Items.OfType<ToolStripMenuItem>()
-			.Where(item => item.HasDropDownItems)
-			.Select(item => item.Bounds.Right)
-			.DefaultIfEmpty(0)
-			.Max();
-		if (dropDownItemRight > dropDown.Width)
-		{
-			dropDown.AutoSize = false;
-			dropDown.Width = dropDownItemRight;
-		}
-	}
-
 	private static void AttachDropDownHighlightRefresh(ToolStripMenuItem menuItem, MenuPalette palette)
 	{
 		menuItem.DropDownOpened += delegate
 		{
 			ApplyNativeDropDownWindowStyle(menuItem.DropDown, palette);
-			EnsureDropDownWidthForArrows(menuItem.DropDown);
 			menuItem.Owner?.Invalidate(menuItem.Bounds);
 		};
 		menuItem.DropDownClosed += delegate
@@ -1947,6 +1932,54 @@ public sealed class TrayIconService : IDisposable
 
 		[MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
 		public string szTypeName;
+	}
+
+	private sealed class TrayMenuItem : ToolStripMenuItem
+	{
+		public TrayMenuItem(string text) : base(text)
+		{
+		}
+
+		protected override void OnMouseEnter(EventArgs e)
+		{
+			// ToolStrip already handles hover selection; skip the submenu timer.
+		}
+
+		protected override void OnDropDownOpened(EventArgs e)
+		{
+			base.OnDropDownOpened(e);
+			RepositionOpenDropDown();
+		}
+
+		protected override DrawingPoint DropDownLocation
+		{
+			get
+			{
+				DrawingPoint location = base.DropDownLocation;
+				if (HasDropDownItems && Owner is ToolStripDropDown parent)
+				{
+					// WinForms reads this property again when applying dropdown bounds.
+					bool opensLeft = location.X < parent.Left;
+					int x = opensLeft ? parent.Left - DropDown.Width + 1 : parent.Right - 1;
+					Rectangle workingArea = Screen.FromControl(parent).WorkingArea;
+					location.X = Math.Clamp(x, workingArea.Left, Math.Max(workingArea.Left, workingArea.Right - DropDown.Width));
+				}
+				return location;
+			}
+		}
+
+		public void RepositionOpenDropDown()
+		{
+			if (!HasDropDownItems || !DropDown.Visible)
+			{
+				return;
+			}
+			DropDown.Location = DropDownLocation;
+			foreach (TrayMenuItem item in DropDownItems.OfType<TrayMenuItem>())
+			{
+				item.RepositionOpenDropDown();
+			}
+		}
 	}
 
 	private enum TrayAppAction

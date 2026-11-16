@@ -22,7 +22,7 @@ public sealed class StatusRefreshScheduler : IDisposable
 
 	private readonly AppLogger _logger;
 
-	private readonly SemaphoreSlim _refreshSignal = new SemaphoreSlim(0, int.MaxValue);
+	private readonly SemaphoreSlim _refreshSignal = new SemaphoreSlim(0, 1);
 
 	private readonly object _sync = new object();
 
@@ -124,7 +124,10 @@ public sealed class StatusRefreshScheduler : IDisposable
 			{
 				return;
 			}
-			_refreshSignal.Release();
+			if (_refreshSignal.CurrentCount == 0)
+			{
+				_refreshSignal.Release();
+			}
 		}
 	}
 

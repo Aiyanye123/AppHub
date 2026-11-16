@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using AppHub.Infrastructure;
 using AppHub.Models;
 
@@ -51,28 +53,66 @@ public sealed class LaunchService
 		return LaunchInternal(app, args);
 	}
 
-	public void OpenFileLocation(Guid appId)
+	public Task OpenFileLocationAsync(Guid appId)
 	{
-		ApplicationItem app = _catalog.GetAppById(appId);
+		ApplicationItem? app = _catalog.GetAppById(appId);
 		if (app == null)
 		{
-			return;
+			return Task.CompletedTask;
 		}
 		string path = app.TargetPath;
-		if (File.Exists(path))
+		TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		// Shell calls require COM and can block while Explorer resolves the location.
+		Thread thread = new Thread(() =>
 		{
-			Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"")
+			try
 			{
-				UseShellExecute = true
-			});
-			return;
+				OpenFileLocation(path);
+				completion.SetResult();
+			}
+			catch (Exception ex)
+			{
+				completion.SetException(ex);
+			}
+		})
+		{
+			IsBackground = true,
+			Name = "Open file location"
+		};
+		thread.SetApartmentState(ApartmentState.STA);
+		thread.Start();
+		return completion.Task;
+	}
+
+	private static void OpenFileLocation(string path)
+	{
+		FileAttributes attributes = File.GetAttributes(path);
+		Marshal.ThrowExceptionForHR(CoInitializeEx(IntPtr.Zero, 2));
+		try
+		{
+			if ((attributes & FileAttributes.Directory) != 0)
+			{
+				using Process? process = Process.Start(new ProcessStartInfo(path)
+				{
+					UseShellExecute = true
+				});
+				return;
+			}
+			nint itemIdList = IntPtr.Zero;
+			try
+			{
+				Marshal.ThrowExceptionForHR(SHParseDisplayName(path, IntPtr.Zero, out itemIdList, 0, out _));
+				// A zero item count opens the parent and selects this absolute item.
+				Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(itemIdList, 0, IntPtr.Zero, 0));
+			}
+			finally
+			{
+				Marshal.FreeCoTaskMem(itemIdList);
+			}
 		}
-		if (Directory.Exists(path))
+		finally
 		{
-			Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"")
-			{
-				UseShellExecute = true
-			});
+			CoUninitialize();
 		}
 	}
 
@@ -120,6 +160,7 @@ public sealed class LaunchService
 			{
 				if (TryActivateRunningWindow(existingStatus.MatchedProcessIds, out int focusedPid))
 				{
+					AppServices.StatusScheduler.RequestImmediateRefresh();
 					return new LaunchResult
 					{
 						Success = true,
@@ -224,6 +265,18 @@ public sealed class LaunchService
 		focusedPid = 0;
 		return false;
 	}
+
+	[DllImport("ole32.dll")]
+	private static extern int CoInitializeEx(nint reserved, uint coInit);
+
+	[DllImport("ole32.dll")]
+	private static extern void CoUninitialize();
+
+	[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+	private static extern int SHParseDisplayName(string name, nint bindContext, out nint itemIdList, uint attributes, out uint resultAttributes);
+
+	[DllImport("shell32.dll")]
+	private static extern int SHOpenFolderAndSelectItems(nint itemIdList, uint itemCount, nint items, uint flags);
 
 	[DllImport("user32.dll")]
 	[return: MarshalAs(UnmanagedType.Bool)]

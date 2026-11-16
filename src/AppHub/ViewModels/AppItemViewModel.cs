@@ -316,10 +316,7 @@ public sealed class AppItemViewModel : ViewModelBase
 		LaunchCommand = new RelayCommand(OnLaunchRequested, CanLaunch);
 		CloseCommand = new AsyncRelayCommand(() => ExecuteCloseAsync(force: false), CanClose);
 		ForceCloseCommand = new AsyncRelayCommand(() => ExecuteCloseAsync(force: true), CanClose);
-		OpenLocationCommand = new RelayCommand(delegate
-		{
-			_launchService.OpenFileLocation(_model.Id);
-		}, CanInteract);
+		OpenLocationCommand = new AsyncRelayCommand(ExecuteOpenLocationAsync, CanInteract);
 		EditCommand = new RelayCommand(delegate
 		{
 			_editRequested?.Invoke(this);
@@ -435,7 +432,6 @@ public sealed class AppItemViewModel : ViewModelBase
 				if (_model.TrackProcess && !IsRunning && _model.SourceType != SourceType.Folder)
 				{
 					IsLaunching = true;
-					AppServices.StatusScheduler.RequestImmediateRefresh();
 					_ = ClearLaunchingAfterDelayAsync();
 				}
 				return;
@@ -454,6 +450,24 @@ public sealed class AppItemViewModel : ViewModelBase
 		if (IsLaunching)
 		{
 			IsLaunching = false;
+		}
+	}
+
+	private async Task ExecuteOpenLocationAsync()
+	{
+		IsActionRunning = true;
+		try
+		{
+			await _launchService.OpenFileLocationAsync(_model.Id);
+		}
+		catch (Exception ex)
+		{
+			AppServices.Logger.Error("Open file location failed", ex);
+			ShowActionError("打开所在位置失败", ex.Message);
+		}
+		finally
+		{
+			IsActionRunning = false;
 		}
 	}
 

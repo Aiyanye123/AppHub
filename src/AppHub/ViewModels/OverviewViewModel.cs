@@ -443,7 +443,6 @@ public sealed class OverviewViewModel : ViewModelBase
 		});
 		RefreshCommand = new AsyncRelayCommand(async delegate
 		{
-			AppServices.StatusScheduler.RequestImmediateRefresh();
 			await _processService.RefreshAllStatusAsync();
 		});
 		_processService.ProcessStatusesChanged += OnProcessStatusesChanged;
