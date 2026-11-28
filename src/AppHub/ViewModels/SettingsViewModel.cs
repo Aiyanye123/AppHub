@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -44,8 +45,6 @@ public sealed class SettingsViewModel : ViewModelBase
 	private bool _allowForceKill;
 
 	private bool _alwaysOnTop;
-
-	private string _logDirectory = string.Empty;
 
 	private double _logMaxSizeMb;
 
@@ -96,7 +95,6 @@ public sealed class SettingsViewModel : ViewModelBase
 		_closeToTray = _settings.CloseToTray;
 		_trayLeftClickAction = _settings.TrayLeftClickAction;
 		_globalHotkey = _settings.GlobalHotkey ?? string.Empty;
-		_logDirectory = _settings.LogDirectory;
 		_logMaxSizeMb = _settings.LogMaxSizeMb;
 		_isLoggingEnabled = _settings.IsLoggingEnabled;
 		_launchBehavior = _settings.LaunchBehavior;
@@ -431,22 +429,33 @@ public sealed class SettingsViewModel : ViewModelBase
 		}
 	}
 
-	public string LogDirectory
+	public string LogDirectory => _settings.LogDirectory;
+
+	public string? ApplyLogDirectory(string input)
 	{
-		get
+		string path = input.Trim();
+		if (string.Equals(path, LogDirectory, StringComparison.Ordinal))
 		{
-			return _logDirectory;
+			return null;
 		}
-		set
+		if (!Path.IsPathFullyQualified(path))
 		{
-			string normalized = value ?? string.Empty;
-			if (SetProperty(ref _logDirectory, normalized, "LogDirectory"))
-			{
-				_settings.LogDirectory = normalized;
-				AppServices.Logger.SetLogDirectory(normalized);
-				AppServices.Storage.ScheduleSave(AppServices.Config);
-			}
+			return "请输入完整的日志目录路径。";
 		}
+		try
+		{
+			path = Path.GetFullPath(path);
+			Directory.CreateDirectory(path);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or SecurityException)
+		{
+			return "无法使用此日志目录：" + ex.Message;
+		}
+		AppServices.Logger.SetLogDirectory(path);
+		_settings.LogDirectory = path;
+		AppServices.Storage.ScheduleSave(AppServices.Config);
+		OnPropertyChanged(nameof(LogDirectory));
+		return null;
 	}
 
 	public double LogMaxSizeMb

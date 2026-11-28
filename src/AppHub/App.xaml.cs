@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -59,9 +60,19 @@ public partial class App : Application
 		_ownsSingleInstanceMutex = true;
 		ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-		AppServices.Initialize();
-		_servicesInitialized = true;
-		AppServices.ApplyCommandLine(options);
+		try
+		{
+			AppServices.Initialize();
+			_servicesInitialized = true;
+			AppServices.ApplyCommandLine(options);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			MessageBox.Show($"AppHub 无法完成启动。请检查相关文件或资源的访问权限，然后重试。\n{ex.Message}",
+				"AppHub", MessageBoxButton.OK, MessageBoxImage.Error);
+			Shutdown(1);
+			return;
+		}
 		_singleInstanceService = new SingleInstanceService(QueueInstanceCommand, OnSingleInstanceError);
 		MainWindow window = (MainWindow)(base.MainWindow = new MainWindow());
 		window.Topmost = AppServices.Config.Settings.AlwaysOnTop;
@@ -100,7 +111,17 @@ public partial class App : Application
 		if (_servicesInitialized)
 		{
 			AppServices.StatusScheduler.Dispose();
-			AppServices.Storage.Dispose();
+			try
+			{
+				AppServices.Storage.Dispose();
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				AppServices.Logger.Error("Could not save configuration on exit", ex);
+				MessageBox.Show($"AppHub 退出时未能保存最新配置。\n{ex.Message}",
+					"AppHub", MessageBoxButton.OK, MessageBoxImage.Error);
+				e.ApplicationExitCode = 1;
+			}
 		}
 		if (_ownsSingleInstanceMutex)
 		{

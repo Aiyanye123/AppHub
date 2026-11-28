@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security;
 using AppHub.Helpers;
 
 namespace AppHub.Infrastructure;
@@ -16,6 +17,19 @@ public sealed class AppLogger
 
 	private bool _isEnabled = true;
 
+	private Exception? _lastError;
+
+	public Exception? LastError
+	{
+		get
+		{
+			lock (_sync)
+			{
+				return _lastError;
+			}
+		}
+	}
+
 	public AppLogger(string logDirectory)
 	{
 		_logDirectory = logDirectory;
@@ -23,17 +37,26 @@ public sealed class AppLogger
 
 	public void SetLogDirectory(string logDirectory)
 	{
-		_logDirectory = logDirectory;
+		lock (_sync)
+		{
+			_logDirectory = logDirectory;
+		}
 	}
 
 	public void SetLogMaxSizeBytes(long maxLogSizeBytes)
 	{
-		_maxLogSizeBytes = maxLogSizeBytes;
+		lock (_sync)
+		{
+			_maxLogSizeBytes = maxLogSizeBytes;
+		}
 	}
 
 	public void SetEnabled(bool isEnabled)
 	{
-		_isEnabled = isEnabled;
+		lock (_sync)
+		{
+			_isEnabled = isEnabled;
+		}
 	}
 
 	public void Debug(string message)
@@ -72,16 +95,9 @@ public sealed class AppLogger
 			int deleted = 0;
 			foreach (string path in Directory.EnumerateFiles(_logDirectory, "*.log", SearchOption.TopDirectoryOnly))
 			{
-				try
+				if (TryDeleteLogFile(path))
 				{
-					File.Delete(path);
 					deleted++;
-				}
-				catch (IOException)
-				{
-				}
-				catch (UnauthorizedAccessException)
-				{
 				}
 			}
 			return deleted;
@@ -90,27 +106,34 @@ public sealed class AppLogger
 
 	private void Log(LogLevel level, string message, Exception? ex = null)
 	{
-		if (!_isEnabled)
-		{
-			return;
-		}
-		DateTime timestamp = DateTime.Now;
-		string line = $"[{timestamp:HH:mm:ss}] [{level}] {message}";
-		if (ex != null)
-		{
-			line += $" | {ex}";
-		}
 		lock (_sync)
 		{
-			PathHelper.EnsureDirectory(_logDirectory);
-			string fileName = $"{timestamp:yyyy-MM-dd}.log";
-			string path = Path.Combine(_logDirectory, fileName);
-			File.AppendAllText(path, line + Environment.NewLine);
-			EnforceLogLimit(path);
+			if (!_isEnabled)
+			{
+				return;
+			}
+			DateTime timestamp = DateTime.Now;
+			string line = $"[{timestamp:HH:mm:ss}] [{level}] {message}";
+			if (ex != null)
+			{
+				line += $" | {ex}";
+			}
+			try
+			{
+				PathHelper.EnsureDirectory(_logDirectory);
+				string fileName = $"{timestamp:yyyy-MM-dd}.log";
+				string path = Path.Combine(_logDirectory, fileName);
+				File.AppendAllText(path, line + Environment.NewLine);
+				EnforceLogLimit(fileName);
+			}
+			catch (Exception error) when (IsLogFileException(error))
+			{
+				RecordFailure($"Write or retain logs in '{_logDirectory}'", error);
+			}
 		}
 	}
 
-	private void EnforceLogLimit(string currentLogPath)
+	private void EnforceLogLimit(string currentFileName)
 	{
 		if (_maxLogSizeBytes <= 0)
 		{
@@ -126,18 +149,46 @@ public sealed class AppLogger
 		{
 			return;
 		}
-		if (File.Exists(currentLogPath))
+		// Keep the active log intact even if it alone exceeds the limit.
+		foreach (FileInfo file in files
+			.Where(file => !string.Equals(file.Name, currentFileName, StringComparison.OrdinalIgnoreCase))
+			.OrderBy(file => file.LastWriteTimeUtc)
+			.ThenBy(file => file.Name, StringComparer.OrdinalIgnoreCase))
 		{
-			try
+			if (totalSize <= _maxLogSizeBytes)
 			{
-				File.Delete(currentLogPath);
+				break;
 			}
-			catch (IOException)
+			long fileSize = file.Length;
+			if (TryDeleteLogFile(file.FullName))
 			{
-			}
-			catch (UnauthorizedAccessException)
-			{
+				totalSize -= fileSize;
 			}
 		}
+	}
+
+	private bool TryDeleteLogFile(string path)
+	{
+		try
+		{
+			File.Delete(path);
+			return true;
+		}
+		catch (Exception error) when (IsLogFileException(error))
+		{
+			RecordFailure($"Delete log '{path}'", error);
+			return false;
+		}
+	}
+
+	private void RecordFailure(string operation, Exception error)
+	{
+		_lastError = error;
+		System.Diagnostics.Debug.WriteLine($"AppHub logging failed ({operation}): {error}");
+	}
+
+	private static bool IsLogFileException(Exception error)
+	{
+		return error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or SecurityException;
 	}
 }

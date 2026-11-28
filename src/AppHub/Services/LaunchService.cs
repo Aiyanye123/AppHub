@@ -118,8 +118,8 @@ public sealed class LaunchService
 
 	public LaunchResult ActivateRunningWindow(Guid appId)
 	{
-		ApplicationItem? app = _catalog.GetAppById(appId);
-		if (app == null)
+		ProcessStatus? existingStatus = _processControl.FindRunningStatus(appId);
+		if (existingStatus == null)
 		{
 			return new LaunchResult
 			{
@@ -127,7 +127,6 @@ public sealed class LaunchService
 				ErrorMessage = "\u5e94\u7528\u4e0d\u5b58\u5728\u3002"
 			};
 		}
-		ProcessStatus existingStatus = _processControl.GetRunningStatus(app.Id);
 		if (!existingStatus.IsRunning)
 		{
 			return new LaunchResult
@@ -136,7 +135,7 @@ public sealed class LaunchService
 				ErrorMessage = "\u5e94\u7528\u672a\u8fd0\u884c\u3002"
 			};
 		}
-		if (TryActivateRunningWindow(existingStatus.MatchedProcessIds, out int focusedPid))
+		if (TryActivateRunningWindow(existingStatus.MatchedProcesses, out int focusedPid))
 		{
 			return new LaunchResult
 			{
@@ -158,7 +157,7 @@ public sealed class LaunchService
 			ProcessStatus existingStatus = _processControl.GetRunningStatus(app.Id);
 			if (existingStatus.IsRunning)
 			{
-				if (TryActivateRunningWindow(existingStatus.MatchedProcessIds, out int focusedPid))
+				if (TryActivateRunningWindow(existingStatus.MatchedProcesses, out int focusedPid))
 				{
 					AppServices.StatusScheduler.RequestImmediateRefresh();
 					return new LaunchResult
@@ -185,7 +184,7 @@ public sealed class LaunchService
 		try
 		{
 			bool isDirectory = Directory.Exists(app.TargetPath);
-			Process process = Process.Start(new ProcessStartInfo
+			using Process? process = Process.Start(new ProcessStartInfo
 			{
 				FileName = app.TargetPath,
 				Arguments = isDirectory ? string.Empty : args,
@@ -203,7 +202,7 @@ public sealed class LaunchService
 			_catalog.RecordLaunch(app.Id);
 			if (app.TrackProcess && !isDirectory && process != null)
 			{
-				_processControl.RegisterProcess(app.Id, process.Id);
+				_processControl.RegisterProcess(app.Id, process);
 			}
 			AppServices.StatusScheduler.RequestImmediateRefresh();
 			return new LaunchResult
@@ -236,15 +235,17 @@ public sealed class LaunchService
 		return Path.GetDirectoryName(app.TargetPath) ?? string.Empty;
 	}
 
-	private static bool TryActivateRunningWindow(IReadOnlyList<int> processIds, out int focusedPid)
+	private static bool TryActivateRunningWindow(IReadOnlyList<ProcessIdentity> processes, out int focusedPid)
 	{
-		for (int i = 0; i < processIds.Count; i++)
+		foreach (ProcessIdentity expected in processes)
 		{
-			int pid = processIds[i];
 			try
 			{
-				using Process process = Process.GetProcessById(pid);
-				process.Refresh();
+				using Process process = Process.GetProcessById(expected.Pid);
+				if (!ProcessIdentity.TryRead(process, out ProcessIdentity actual) || actual != expected)
+				{
+					continue;
+				}
 				nint handle = process.MainWindowHandle;
 				if (handle == IntPtr.Zero)
 				{
@@ -255,7 +256,7 @@ public sealed class LaunchService
 					ShowWindowAsync(handle, 9);
 				}
 				SetForegroundWindow(handle);
-				focusedPid = pid;
+				focusedPid = expected.Pid;
 				return true;
 			}
 			catch

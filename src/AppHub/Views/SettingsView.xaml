@@ -505,7 +505,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBox Grid.Column="0" Text="{Binding LogDirectory, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBox Grid.Column="0" Text="{Binding LogDirectory, Mode=OneWay}" LostFocus="OnLogDirectoryLostFocus" />
               <Button Grid.Column="1" Margin="8,0,0,0" Content="浏览目录" Style="{StaticResource SecondaryButton}" Click="OnBrowseLogDirectory" />
               <Button Grid.Column="2" Margin="8,0,0,0" Content="打开文件夹" Style="{StaticResource SecondaryButton}" Click="OnOpenLogs" />
             </Grid>
@@ -516,8 +516,8 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="单日日志最大占用" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="0 表示不限制，超出上限后自动清理当日日志文件" Style="{StaticResource RowDescription}" />
+                <TextBlock Text="日志目录容量上限" Style="{StaticResource RowTitle}" />
+                <TextBlock Text="0 表示不限制。超过上限时，从最旧的历史日志开始清理，当天日志保留。" Style="{StaticResource RowDescription}" />
               </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBox Width="96" Text="{Binding LogMaxSizeMb, UpdateSourceTrigger=PropertyChanged}" />

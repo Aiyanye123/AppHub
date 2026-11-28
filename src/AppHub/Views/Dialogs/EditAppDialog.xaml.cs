@@ -119,6 +119,12 @@ public partial class EditAppDialog : Window
 		if (dialog.ShowDialog(this) == true)
 		{
 			EditedItem.TargetPath = dialog.FileName;
+			if (EditedItem.SourceType == SourceType.Folder)
+			{
+				bool isShortcut = string.Equals(Path.GetExtension(dialog.FileName), ".lnk", StringComparison.OrdinalIgnoreCase);
+				EditedItem.SourceType = isShortcut ? SourceType.Shortcut : SourceType.Exe;
+				EditedItem.ShortcutPath = isShortcut ? dialog.FileName : null;
+			}
 			TargetPathBox.Text = dialog.FileName;
 			if (string.IsNullOrWhiteSpace(EditedItem.DisplayName))
 			{
@@ -151,7 +157,9 @@ public partial class EditAppDialog : Window
 		{
 			EditedItem.TargetPath = dialog.SelectedPath;
 			EditedItem.SourceType = SourceType.Folder;
+			EditedItem.ShortcutPath = null;
 			EditedItem.TrackProcess = false;
+			TrackProcessCheckBox.GetBindingExpression(CheckBox.IsCheckedProperty)?.UpdateTarget();
 			TargetPathBox.Text = dialog.SelectedPath;
 			if (string.IsNullOrWhiteSpace(EditedItem.DisplayName))
 			{

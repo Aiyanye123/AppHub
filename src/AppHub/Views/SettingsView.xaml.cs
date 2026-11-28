@@ -36,6 +36,17 @@ public partial class SettingsView : UserControl
 		ViewModel.IsDarkMode = true;
 	}
 
+	private void OnLogDirectoryLostFocus(object sender, RoutedEventArgs e)
+	{
+		TextBox textBox = (TextBox)sender;
+		string? error = ViewModel.ApplyLogDirectory(textBox.Text);
+		textBox.GetBindingExpression(TextBox.TextProperty)?.UpdateTarget();
+		if (error != null)
+		{
+			ToastService.ShowWarning(error);
+		}
+	}
+
 	private void OnBrowseLogDirectory(object sender, RoutedEventArgs e)
 	{
 		using WinForms.FolderBrowserDialog dialog = new WinForms.FolderBrowserDialog
@@ -49,8 +60,15 @@ public partial class SettingsView : UserControl
 		}
 		if (dialog.ShowDialog() == WinForms.DialogResult.OK && !string.IsNullOrWhiteSpace(dialog.SelectedPath))
 		{
-			ViewModel.LogDirectory = dialog.SelectedPath;
-			ToastService.ShowSuccess("日志存储目录已更新。");
+			string? error = ViewModel.ApplyLogDirectory(dialog.SelectedPath);
+			if (error != null)
+			{
+				ToastService.ShowWarning(error);
+			}
+			else
+			{
+				ToastService.ShowSuccess("日志存储目录已更新。");
+			}
 		}
 	}
 
@@ -141,8 +159,7 @@ public partial class SettingsView : UserControl
 				return;
 			}
 
-			AppServices.Storage.FlushNow();
-			AppServices.Storage.Save(imported);
+			AppServices.Storage.SaveForRestart(imported);
 			MessageBox.Show("配置已导入。AppHub 将退出，请重新启动。", "导入完成", MessageBoxButton.OK, MessageBoxImage.Information);
 			if (Application.Current.MainWindow is MainWindow mainWindow)
 			{

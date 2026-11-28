@@ -169,7 +169,7 @@
                       Click="OnBrowseWorkingDirectory" />
             </Grid>
 
-            <CheckBox Margin="0,14,0,0" Content="跟踪进程运行状态" IsChecked="{Binding TrackProcess}" />
+            <CheckBox x:Name="TrackProcessCheckBox" Margin="0,14,0,0" Content="跟踪进程运行状态" IsChecked="{Binding TrackProcess}" />
             <TextBlock Text="启用后，AppHub 将定时检测并展示该应用的运行状态"
                        FontSize="11.5"
                        Foreground="{DynamicResource SubtleTextBrush}"

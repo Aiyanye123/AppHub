@@ -9,5 +9,7 @@ public sealed class ProcessStatus
 
 	public List<int> MatchedProcessIds { get; set; } = new List<int>();
 
+	internal IReadOnlyList<ProcessIdentity> MatchedProcesses { get; init; } = Array.Empty<ProcessIdentity>();
+
 	public DateTime? LastSeenTime { get; set; }
 }

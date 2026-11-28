@@ -27,11 +27,13 @@ public sealed class ProcessControlService
 
 	private readonly AppLogger _logger;
 
-	private readonly Dictionary<Guid, HashSet<int>> _trackedPids = new Dictionary<Guid, HashSet<int>>();
+	private readonly Dictionary<Guid, TrackingTarget> _trackingTargets = new Dictionary<Guid, TrackingTarget>();
 
-	private readonly object _trackedPidsSync = new object();
+	private readonly object _trackingSync = new object();
 
 	private int _refreshing;
+
+	private long _nextScanNumber;
 
 	public event EventHandler<ProcessStatusesChangedEventArgs>? ProcessStatusesChanged;
 
@@ -40,45 +42,83 @@ public sealed class ProcessControlService
 		_catalog = catalog;
 		_settings = settings;
 		_logger = logger;
+		_catalog.ProcessTrackingInvalidated += InvalidateTracking;
 	}
 
-	public void RegisterProcess(Guid appId, int pid)
+	internal void RegisterProcess(Guid appId, Process process)
 	{
-		lock (_trackedPidsSync)
+		if (!ProcessIdentity.TryRead(process, out ProcessIdentity identity))
 		{
-			if (!_trackedPids.TryGetValue(appId, out HashSet<int> set))
+			_logger.Debug("Launched process identity unavailable; process was not registered.");
+			return;
+		}
+		ScanTarget? scan = CaptureTarget(appId);
+		if (scan is { Target.TrackProcess: true } captured)
+		{
+			lock (_trackingSync)
 			{
-				set = new HashSet<int>();
-				_trackedPids[appId] = set;
+				if (IsCurrent(captured.Target))
+				{
+					captured.Target.Processes.Add(identity);
+				}
 			}
-			set.Add(pid);
 		}
 	}
 
 	public ProcessStatus GetRunningStatus(Guid appId)
 	{
-		ApplicationItem? app = _catalog.GetAppById(appId);
-		if (app == null)
-		{
-			return new ProcessStatus();
-		}
-		ProcessSnapshot snapshot = CaptureProcessSnapshot();
-		return BuildStatus(appId, app, snapshot);
+		return FindRunningStatus(appId) ?? new ProcessStatus();
+	}
+
+	internal ProcessStatus? FindRunningStatus(Guid appId)
+	{
+		ScanTarget? target = CaptureTarget(appId);
+		return target is { } captured ? ScanStatus(captured) : null;
 	}
 
 	public IReadOnlyDictionary<Guid, ProcessStatus> GetRunningStatuses(IReadOnlyList<ApplicationItem> apps)
 	{
-		Dictionary<Guid, ProcessStatus> statuses = new Dictionary<Guid, ProcessStatus>(apps.Count);
-		if (apps.Count == 0)
+		ScanTarget[] targets = OnCatalogThread(() => apps.Select(CaptureTarget).ToArray());
+		return BuildStatuses(targets, CaptureSnapshotFor(targets));
+	}
+
+	private ScanTarget? CaptureTarget(Guid appId)
+	{
+		return OnCatalogThread<ScanTarget?>(() =>
 		{
-			return statuses;
-		}
-		ProcessSnapshot snapshot = CaptureProcessSnapshot();
-		foreach (ApplicationItem app in apps)
+			ApplicationItem? app = _catalog.GetAppById(appId);
+			return app == null ? null : CaptureTarget(app);
+		});
+	}
+
+	private ScanTarget CaptureTarget(ApplicationItem app)
+	{
+		lock (_trackingSync)
 		{
-			statuses[app.Id] = BuildStatus(app.Id, app, snapshot);
+			if (!_trackingTargets.TryGetValue(app.Id, out TrackingTarget? target)
+				|| target.TrackProcess != app.TrackProcess
+				|| !string.Equals(target.TargetPath, app.TargetPath, StringComparison.OrdinalIgnoreCase))
+			{
+				target = new TrackingTarget(app.Id, app.TargetPath, app.TrackProcess);
+				_trackingTargets[app.Id] = target;
+			}
+			return new ScanTarget(target, target.Processes.ToArray());
 		}
-		return statuses;
+	}
+
+	private static T OnCatalogThread<T>(Func<T> read)
+	{
+		// Catalog mutations and settings changes are owned by the WPF thread.
+		Dispatcher? dispatcher = Application.Current?.Dispatcher;
+		return dispatcher == null || dispatcher.CheckAccess() ? read() : dispatcher.Invoke(read);
+	}
+
+	private void InvalidateTracking(Guid appId)
+	{
+		lock (_trackingSync)
+		{
+			_trackingTargets.Remove(appId);
+		}
 	}
 
 	public async Task RefreshAllStatusAsync(CancellationToken cancellationToken = default)
@@ -89,14 +129,25 @@ public sealed class ProcessControlService
 		}
 		try
 		{
-			IReadOnlyDictionary<Guid, ProcessStatus> snapshots = await Task.Run(
-				() => GetRunningStatuses(_catalog.GetAllApps()), cancellationToken);
+			Dispatcher? dispatcher = Application.Current?.Dispatcher;
+			ScanTarget[] CaptureTargets() => _catalog.GetAllApps().Select(CaptureTarget).ToArray();
+			ScanTarget[] targets = dispatcher == null || dispatcher.CheckAccess()
+				? CaptureTargets()
+				: await dispatcher.InvokeAsync(CaptureTargets, DispatcherPriority.Normal, cancellationToken);
+			ProcessSnapshot snapshot = await Task.Run(() => CaptureSnapshotFor(targets), cancellationToken);
 			cancellationToken.ThrowIfCancellationRequested();
-			Dispatcher dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
-			await dispatcher.InvokeAsync((Action)delegate
+			void Publish()
 			{
-				this.ProcessStatusesChanged?.Invoke(this, new ProcessStatusesChangedEventArgs(snapshots));
-			}, DispatcherPriority.Normal, cancellationToken);
+				ProcessStatusesChanged?.Invoke(this, new ProcessStatusesChangedEventArgs(BuildStatuses(targets, snapshot)));
+			}
+			if (dispatcher == null || dispatcher.CheckAccess())
+			{
+				Publish();
+			}
+			else
+			{
+				await dispatcher.InvokeAsync(Publish, DispatcherPriority.Normal, cancellationToken);
+			}
 		}
 		finally
 		{
@@ -106,11 +157,7 @@ public sealed class ProcessControlService
 
 	public async Task<CloseResult> CloseAppAsync(Guid appId, bool force)
 	{
-		if (force)
-		{
-			return await ForceCloseAppAsync(appId);
-		}
-		if (_catalog.GetAppById(appId) == null)
+		if (CaptureTarget(appId) is not { } target)
 		{
 			return new CloseResult
 			{
@@ -118,7 +165,7 @@ public sealed class ProcessControlService
 				ErrorMessage = "应用不存在。"
 			};
 		}
-		ProcessStatus status = await Task.Run(() => GetRunningStatus(appId));
+		ProcessStatus status = await Task.Run(() => ScanStatus(target));
 		if (!status.IsRunning)
 		{
 			return new CloseResult
@@ -127,21 +174,16 @@ public sealed class ProcessControlService
 				ErrorMessage = "应用未运行。"
 			};
 		}
-		return await CloseAppNormallyAsync(appId, status);
+		return force
+			? await ForceCloseAppAsync(target.Target, status.MatchedProcesses)
+			: await CloseAppNormallyAsync(target.Target, status.MatchedProcesses);
 	}
 
-	private async Task<CloseResult> CloseAppNormallyAsync(Guid appId, ProcessStatus status)
+	private async Task<CloseResult> CloseAppNormallyAsync(TrackingTarget target, IReadOnlyList<ProcessIdentity> processes)
 	{
-		foreach (int processId in status.MatchedProcessIds)
-		{
-			foreach (nint window in ProcessHelper.GetTopLevelWindows(processId))
-			{
-				ProcessHelper.SendClose(window);
-			}
-		}
+		CloseMatchingProcesses(target, processes, force: false);
 		await Task.Delay(NormalizeCloseGracePeriodMs(_settings.CloseGracePeriodMs));
-		ProcessStatus remainingStatus = await Task.Run(() => GetRunningStatus(appId));
-		if (!remainingStatus.IsRunning)
+		if (!await Task.Run(() => processes.Any(IsPossiblyStillRunning)))
 		{
 			AppServices.StatusScheduler.RequestImmediateRefresh();
 			return new CloseResult
@@ -151,8 +193,7 @@ public sealed class ProcessControlService
 		}
 		if (_settings.AllowForceKill)
 		{
-			// Recheck the app and running processes before escalating to force close.
-			return await ForceCloseAppAsync(appId);
+			return await ForceCloseAppAsync(target, processes);
 		}
 		return new CloseResult
 		{
@@ -161,24 +202,14 @@ public sealed class ProcessControlService
 		};
 	}
 
-	private async Task<CloseResult> ForceCloseAppAsync(Guid appId)
+	private async Task<CloseResult> ForceCloseAppAsync(TrackingTarget target, IReadOnlyList<ProcessIdentity> processes)
 	{
-		if (_catalog.GetAppById(appId) == null)
+		lock (_trackingSync)
 		{
-			return new CloseResult
+			if (!IsCurrent(target))
 			{
-				Success = false,
-				ErrorMessage = "应用不存在。"
-			};
-		}
-		ProcessStatus status = await Task.Run(() => GetRunningStatus(appId));
-		if (!status.IsRunning)
-		{
-			return new CloseResult
-			{
-				Success = false,
-				ErrorMessage = "应用未运行。"
-			};
+				return new CloseResult { ErrorMessage = "应用的进程跟踪设置已更改。" };
+			}
 		}
 		if (!_settings.AllowForceKill)
 		{
@@ -188,103 +219,171 @@ public sealed class ProcessControlService
 				ErrorMessage = "已禁用强制结束进程。"
 			};
 		}
-		foreach (int pid in status.MatchedProcessIds)
-		{
-			try
-			{
-				Process.GetProcessById(pid).Kill(entireProcessTree: true);
-			}
-			catch (Exception ex)
-			{
-				_logger.Warn($"Force kill failed for pid {pid}: {ex.Message}");
-			}
-		}
+		CloseMatchingProcesses(target, processes, force: true);
 		await Task.Delay(300);
-		ProcessStatus remainingStatus = await Task.Run(() => GetRunningStatus(appId));
+		bool remaining = await Task.Run(() => processes.Any(IsPossiblyStillRunning));
 		AppServices.StatusScheduler.RequestImmediateRefresh();
-		if (remainingStatus.IsRunning)
-		{
-			return new CloseResult
-			{
-				Success = false,
-				ErrorMessage = "终止进程失败。"
-			};
-		}
-		return new CloseResult
-		{
-			Success = true
-		};
+		return remaining
+			? new CloseResult { ErrorMessage = "终止进程失败，或无法确认进程已退出。" }
+			: new CloseResult { Success = true };
 	}
 
-	private ProcessStatus BuildStatus(Guid appId, ApplicationItem app, ProcessSnapshot snapshot)
+	private void CloseMatchingProcesses(TrackingTarget target, IReadOnlyList<ProcessIdentity> processes, bool force)
 	{
-		List<int> matched = new List<int>();
-		lock (_trackedPidsSync)
+		lock (_trackingSync)
 		{
-			if (_trackedPids.TryGetValue(appId, out HashSet<int> pids))
+			if (!IsCurrent(target))
 			{
-				int[] tracked = pids.ToArray();
-				foreach (int pid in tracked)
+				return;
+			}
+			foreach (ProcessIdentity expected in processes)
+			{
+				try
 				{
-					if (snapshot.LiveProcessIds.Contains(pid))
+					using Process process = Process.GetProcessById(expected.Pid);
+					if (force)
 					{
-						matched.Add(pid);
+						// Retain the verified process handle until Kill completes.
+						_ = process.SafeHandle;
+					}
+					if (!ProcessIdentity.TryRead(process, out ProcessIdentity actual))
+					{
+						_logger.Warn($"Close skipped for pid {expected.Pid}: process identity unavailable.");
+						continue;
+					}
+					if (actual != expected || process.HasExited)
+					{
+						continue;
+					}
+					if (force)
+					{
+						process.Kill(entireProcessTree: true);
 					}
 					else
 					{
-						pids.Remove(pid);
+						foreach (nint window in ProcessHelper.GetTopLevelWindows(expected.Pid))
+						{
+							ProcessHelper.SendClose(window);
+						}
 					}
+				}
+				catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+				{
+					// The selected process has already exited.
+				}
+				catch (Exception ex) when (ProcessIdentity.IsQueryFailure(ex) || ex is AggregateException)
+				{
+					_logger.Warn($"Close failed for pid {expected.Pid}: {ex.Message}");
 				}
 			}
 		}
-		if (matched.Count == 0 && app.TrackProcess && !string.IsNullOrWhiteSpace(app.TargetPath))
+	}
+
+	private static bool IsPossiblyStillRunning(ProcessIdentity expected)
+	{
+		try
 		{
-			string normalizedTarget = PathHelper.NormalizePath(app.TargetPath);
-			if (snapshot.ProcessIdsByPath.TryGetValue(normalizedTarget, out List<int> byPath))
+			using Process process = Process.GetProcessById(expected.Pid);
+			return !process.HasExited &&
+				(!ProcessIdentity.TryRead(process, out ProcessIdentity actual) || actual == expected);
+		}
+		catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+		{
+			return false;
+		}
+		catch (Exception ex) when (ProcessIdentity.IsQueryFailure(ex))
+		{
+			return true;
+		}
+	}
+
+	private ProcessStatus ScanStatus(ScanTarget target)
+	{
+		ProcessSnapshot snapshot = target.Target.TrackProcess ? CaptureProcessSnapshot() : ProcessSnapshot.Empty;
+		return BuildStatus(target, snapshot);
+	}
+
+	private ProcessSnapshot CaptureSnapshotFor(ScanTarget[] targets)
+	{
+		return targets.Any(target => target.Target.TrackProcess) ? CaptureProcessSnapshot() : ProcessSnapshot.Empty;
+	}
+
+	private IReadOnlyDictionary<Guid, ProcessStatus> BuildStatuses(ScanTarget[] targets, ProcessSnapshot snapshot)
+	{
+		Dictionary<Guid, ProcessStatus> statuses = new Dictionary<Guid, ProcessStatus>(targets.Length);
+		foreach (ScanTarget target in targets)
+		{
+			statuses[target.Target.AppId] = BuildStatus(target, snapshot);
+		}
+		return statuses;
+	}
+
+	private bool IsCurrent(TrackingTarget target)
+	{
+		return _trackingTargets.TryGetValue(target.AppId, out TrackingTarget? current) && ReferenceEquals(current, target);
+	}
+
+	private ProcessStatus BuildStatus(ScanTarget scan, ProcessSnapshot snapshot)
+	{
+		TrackingTarget target = scan.Target;
+		lock (_trackingSync)
+		{
+			if (!target.TrackProcess)
+			{
+				target.Processes.Clear();
+				return new ProcessStatus();
+			}
+			// An edit or removal may have invalidated this target while the process scan ran.
+			if (!IsCurrent(target))
+			{
+				return new ProcessStatus();
+			}
+			if (snapshot.ScanNumber < target.LastScanNumber)
+			{
+				return target.LastStatus;
+			}
+			List<ProcessIdentity> matched = new List<ProcessIdentity>();
+			foreach (ProcessIdentity identity in scan.TrackedAtStart)
+			{
+				if (snapshot.LiveProcesses.Contains(identity))
+				{
+					matched.Add(identity);
+				}
+				else
+				{
+					target.Processes.Remove(identity);
+				}
+			}
+			if (matched.Count == 0 && !string.IsNullOrWhiteSpace(target.TargetPath)
+				&& snapshot.ProcessesByPath.TryGetValue(PathHelper.NormalizePath(target.TargetPath), out List<ProcessIdentity>? byPath))
 			{
 				matched.AddRange(byPath);
 			}
-		}
-		List<int> normalizedMatched = matched.Distinct().ToList();
-		if (normalizedMatched.Count > 0)
-		{
-			lock (_trackedPidsSync)
+			target.Processes.UnionWith(matched);
+			target.LastScanNumber = snapshot.ScanNumber;
+			target.LastStatus = new ProcessStatus
 			{
-				if (!_trackedPids.TryGetValue(appId, out HashSet<int> trackedPids))
-				{
-					trackedPids = new HashSet<int>();
-					_trackedPids[appId] = trackedPids;
-				}
-				foreach (int pid in normalizedMatched)
-				{
-					trackedPids.Add(pid);
-				}
-			}
+				MatchedProcesses = matched,
+				MatchedProcessIds = matched.Select(identity => identity.Pid).ToList(),
+				IsRunning = matched.Count != 0,
+				LastSeenTime = matched.Count != 0 ? DateTime.Now : null
+			};
+			return target.LastStatus;
 		}
-		return new ProcessStatus
-		{
-			MatchedProcessIds = normalizedMatched,
-			IsRunning = normalizedMatched.Count > 0,
-			LastSeenTime = normalizedMatched.Count > 0 ? DateTime.Now : null
-		};
 	}
 
 	private ProcessSnapshot CaptureProcessSnapshot()
 	{
-		HashSet<int> running = new HashSet<int>();
-		Dictionary<string, List<int>> pathToPids = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+		ProcessSnapshot snapshot = new ProcessSnapshot(Interlocked.Increment(ref _nextScanNumber));
 		foreach (Process process in Process.GetProcesses())
 		{
 			using (process)
 			{
-				try
-				{
-					running.Add(process.Id);
-				}
-				catch
+				if (!ProcessIdentity.TryRead(process, out ProcessIdentity identity))
 				{
 					continue;
 				}
+				snapshot.LiveProcesses.Add(identity);
 				try
 				{
 					string path = process.MainModule?.FileName ?? string.Empty;
@@ -293,23 +392,23 @@ public sealed class ProcessControlService
 						continue;
 					}
 					string normalizedPath = PathHelper.NormalizePath(path);
-					if (!pathToPids.TryGetValue(normalizedPath, out List<int> pids))
+					if (!snapshot.ProcessesByPath.TryGetValue(normalizedPath, out List<ProcessIdentity>? matches))
 					{
-						pids = new List<int>();
-						pathToPids[normalizedPath] = pids;
+						matches = new List<ProcessIdentity>();
+						snapshot.ProcessesByPath[normalizedPath] = matches;
 					}
-					pids.Add(process.Id);
+					matches.Add(identity);
 				}
 				catch (Exception ex) when (IsExpectedPathReadFailure(ex))
 				{
 				}
 				catch (Exception ex)
 				{
-					_logger.Debug($"Process path unavailable for {process.Id}: {ex.Message}");
+					_logger.Debug($"Process path unavailable for {identity.Pid}: {ex.Message}");
 				}
 			}
 		}
-		return new ProcessSnapshot(running, pathToPids);
+		return snapshot;
 	}
 
 	private static bool IsExpectedPathReadFailure(Exception ex)
@@ -326,16 +425,31 @@ public sealed class ProcessControlService
 		return Math.Clamp(value, MinCloseGracePeriodMs, MaxCloseGracePeriodMs);
 	}
 
-	private sealed class ProcessSnapshot
+	private sealed class ProcessSnapshot(long scanNumber)
 	{
-		public HashSet<int> LiveProcessIds { get; }
+		public static ProcessSnapshot Empty { get; } = new ProcessSnapshot(0);
 
-		public Dictionary<string, List<int>> ProcessIdsByPath { get; }
+		public long ScanNumber { get; } = scanNumber;
 
-		public ProcessSnapshot(HashSet<int> liveProcessIds, Dictionary<string, List<int>> processIdsByPath)
-		{
-			LiveProcessIds = liveProcessIds;
-			ProcessIdsByPath = processIdsByPath;
-		}
+		public HashSet<ProcessIdentity> LiveProcesses { get; } = new HashSet<ProcessIdentity>();
+
+		public Dictionary<string, List<ProcessIdentity>> ProcessesByPath { get; } = new(StringComparer.OrdinalIgnoreCase);
+	}
+
+	private readonly record struct ScanTarget(TrackingTarget Target, ProcessIdentity[] TrackedAtStart);
+
+	private sealed class TrackingTarget(Guid appId, string targetPath, bool trackProcess)
+	{
+		public Guid AppId { get; } = appId;
+
+		public string TargetPath { get; } = targetPath;
+
+		public bool TrackProcess { get; } = trackProcess;
+
+		public HashSet<ProcessIdentity> Processes { get; } = new HashSet<ProcessIdentity>();
+
+		public long LastScanNumber { get; set; }
+
+		public ProcessStatus LastStatus { get; set; } = new ProcessStatus();
 	}
 }

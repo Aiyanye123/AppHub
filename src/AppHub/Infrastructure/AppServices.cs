@@ -50,11 +50,13 @@ public static class AppServices
 			Logger = new AppLogger(Config.Settings.LogDirectory);
 			Logger.SetEnabled(Config.Settings.IsLoggingEnabled);
 			Logger.SetLogMaxSizeBytes((long)Config.Settings.LogMaxSizeMb * 1024L * 1024);
+			Storage.BackgroundSaveFailed += ex => Logger.Error("Could not save configuration in the background", ex);
 			Catalog = new AppCatalogService(Storage, Config, Logger);
 			IconService = new IconService(Logger);
 			ProcessService = new ProcessControlService(Catalog, Config.Settings, Logger);
 			LaunchService = new LaunchService(Catalog, ProcessService, Logger);
 			StatusScheduler = new StatusRefreshScheduler(ProcessService, Config.Settings, Logger);
+			Catalog.ProcessTrackingInvalidated += _ => StatusScheduler.RequestImmediateRefresh();
 			AutoStartService = new AutoStartService(Logger);
 			if (Config.Settings.AutoStart)
 			{

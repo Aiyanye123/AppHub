@@ -648,26 +648,24 @@ public partial class OverviewView : UserControl
 		{
 			foreach (string path in supportedPaths)
 			{
-				ApplicationItem item = AppServices.Catalog.AddApp(path);
-				addedItems.Add(item);
-				EditAppDialog editDialog = new EditAppDialog(item, AppServices.Catalog.GetGroupNames(), isAddingNew: true)
+				ApplicationItem draft = AppServices.Catalog.CreateDraft(path);
+				EditAppDialog editDialog = new EditAppDialog(draft, AppServices.Catalog.GetGroupNames(), isAddingNew: true)
 				{
 					Owner = owner
 				};
 				if (editDialog.ShowDialog() != true)
 				{
-					AppServices.Catalog.RemoveApp(item.Id);
-					addedItems.Remove(item);
 					continue;
 				}
-				AppServices.Catalog.UpdateApp(editDialog.EditedItem);
+				ApplicationItem addedItem = AppServices.Catalog.CommitNewApp(editDialog.EditedItem);
+				addedItems.Add(addedItem);
 			}
-			ViewModel.AddApps(addedItems);
-			AppServices.StatusScheduler.RequestImmediateRefresh();
 			if (addedItems.Count == 0)
 			{
 				return false;
 			}
+			ViewModel.AddApps(addedItems);
+			AppServices.StatusScheduler.RequestImmediateRefresh();
 			if (supportedPaths.Count != inputPaths.Count)
 			{
 				ToastService.ShowWarning($"已添加 {addedItems.Count} 项，部分不支持或重复的路径已忽略。");
@@ -682,21 +680,37 @@ public partial class OverviewView : UserControl
 		}
 		catch (Exception ex)
 		{
-			RollbackAddedItems(addedItems);
-			ToastService.ShowError("添加失败：" + ex.Message);
+			string error = "添加失败：" + ex.Message;
+			try
+			{
+				RollbackAddedItems(addedItems);
+			}
+			catch (Exception rollbackError)
+			{
+				error += "。回滚时发生错误：" + rollbackError.Message;
+			}
+			ToastService.ShowError(error);
 			return false;
 		}
 	}
 
 	private void RollbackAddedItems(IReadOnlyList<ApplicationItem> addedItems)
 	{
-		foreach (ApplicationItem item in addedItems)
+		if (addedItems.Count == 0)
 		{
-			AppServices.Catalog.RemoveApp(item.Id);
+			return;
 		}
-		foreach (ApplicationItem item in addedItems)
+		try
 		{
-			ViewModel.RemoveApp(item.Id);
+			AppServices.Catalog.RemoveApps(addedItems.Select(item => item.Id));
+		}
+		finally
+		{
+			foreach (ApplicationItem item in addedItems)
+			{
+				ViewModel.RemoveApp(item.Id);
+			}
+			AppServices.StatusScheduler.RequestImmediateRefresh();
 		}
 	}
 

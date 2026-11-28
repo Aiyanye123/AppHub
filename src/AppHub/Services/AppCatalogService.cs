@@ -25,6 +25,8 @@ public sealed class AppCatalogService
 
 	public event EventHandler? Changed;
 
+	internal event Action<Guid>? ProcessTrackingInvalidated;
+
 	public AppCatalogService(StorageService storage, AppConfig config, AppLogger logger)
 	{
 		_storage = storage;
@@ -44,10 +46,30 @@ public sealed class AppCatalogService
 
 	public ApplicationItem AddApp(string path)
 	{
-		ApplicationItem item = BuildItemFromPath(path);
-		item.SortIndex = ((_config.Apps.Count != 0) ? (_config.Apps.Max((ApplicationItem a) => a.SortIndex) + 1) : 0);
+		return CommitNewApp(CreateDraft(path));
+	}
+
+	public ApplicationItem CommitNewApp(ApplicationItem item)
+	{
+		ArgumentNullException.ThrowIfNull(item);
+		if (GetAppById(item.Id) != null)
+		{
+			throw new InvalidOperationException("App already exists.");
+		}
+		NormalizeEditableFields(item);
+		item.SortIndex = _config.Apps.Count == 0 ? 0 : _config.Apps.Max(app => app.SortIndex) + 1;
 		_config.Apps.Add(item);
-		SaveChanges();
+		try
+		{
+			// Publish before queuing the immutable snapshot so a failed addition cannot be saved later.
+			Changed?.Invoke(this, EventArgs.Empty);
+			_storage.ScheduleSave(_config);
+		}
+		catch
+		{
+			_config.Apps.Remove(item);
+			throw;
+		}
 		return item;
 	}
 
@@ -92,18 +114,26 @@ public sealed class AppCatalogService
 
 	public void UpdateApp(ApplicationItem item)
 	{
-		ApplicationItem? obj = GetAppById(item.Id) ?? throw new InvalidOperationException("App not found.");
-		obj.DisplayName = item.DisplayName;
-		obj.TargetPath = item.TargetPath;
-		obj.ShortcutPath = item.ShortcutPath;
-		obj.Arguments = item.Arguments;
-		obj.WorkingDirectory = item.WorkingDirectory;
-		obj.IconSource = item.IconSource;
-		obj.CustomIconPath = item.IconSource == IconSource.Custom ? item.CustomIconPath : null;
-		obj.GroupName = NormalizeGroupName(item.GroupName);
-		obj.TrackProcess = item.TrackProcess;
-		obj.IsPinned = item.IsPinned;
-		obj.GroupStates = NormalizeGroupStates(item.GroupStates);
+		ApplicationItem existing = GetAppById(item.Id) ?? throw new InvalidOperationException("App not found.");
+		bool trackingChanged = existing.TrackProcess != item.TrackProcess
+			|| !string.Equals(existing.TargetPath, item.TargetPath, StringComparison.OrdinalIgnoreCase);
+		existing.DisplayName = item.DisplayName;
+		existing.SourceType = item.SourceType;
+		existing.TargetPath = item.TargetPath;
+		existing.ShortcutPath = item.ShortcutPath;
+		existing.Arguments = item.Arguments;
+		existing.WorkingDirectory = item.WorkingDirectory;
+		existing.IconSource = item.IconSource;
+		existing.CustomIconPath = item.CustomIconPath;
+		existing.GroupName = item.GroupName;
+		existing.TrackProcess = item.TrackProcess;
+		existing.IsPinned = item.IsPinned;
+		existing.GroupStates = item.GroupStates;
+		NormalizeEditableFields(existing);
+		if (trackingChanged)
+		{
+			ProcessTrackingInvalidated?.Invoke(existing.Id);
+		}
 		SaveChanges();
 	}
 
@@ -121,7 +151,17 @@ public sealed class AppCatalogService
 
 	public void RemoveApp(Guid id)
 	{
-		_config.Apps.RemoveAll((ApplicationItem app) => app.Id == id);
+		RemoveApps(new[] { id });
+	}
+
+	public void RemoveApps(IEnumerable<Guid> appIds)
+	{
+		HashSet<Guid> ids = appIds.ToHashSet();
+		_config.Apps.RemoveAll(app => ids.Contains(app.Id));
+		foreach (Guid id in ids)
+		{
+			ProcessTrackingInvalidated?.Invoke(id);
+		}
 		SaveChanges();
 	}
 
@@ -187,7 +227,7 @@ public sealed class AppCatalogService
 			.ToList();
 	}
 
-	private ApplicationItem BuildItemFromPath(string path)
+	public ApplicationItem CreateDraft(string path)
 	{
 		if (string.IsNullOrWhiteSpace(path))
 		{
@@ -241,6 +281,16 @@ public sealed class AppCatalogService
 	private static bool IsSupportedFileExtension(string extension)
 	{
 		return SupportedFileExtensions.Contains(extension);
+	}
+
+	private static void NormalizeEditableFields(ApplicationItem item)
+	{
+		if (item.IconSource != IconSource.Custom)
+		{
+			item.CustomIconPath = null;
+		}
+		item.GroupName = NormalizeGroupName(item.GroupName);
+		item.GroupStates = NormalizeGroupStates(item.GroupStates);
 	}
 
 	private static string NormalizeGroupName(string? groupName)
