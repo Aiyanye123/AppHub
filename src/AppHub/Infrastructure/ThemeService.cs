@@ -1,9 +1,7 @@
 using System;
-using System.Collections;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
 
 namespace AppHub.Infrastructure;
 
@@ -15,6 +13,8 @@ public static class ThemeService
 
 	private static readonly Uri DarkThemeUri = new Uri("pack://application:,,,/Themes/Dark.xaml", UriKind.Absolute);
 
+	private static ResourceDictionary? _inactiveTheme;
+
 	public static void ApplyTheme(bool isDark)
 	{
 		ResourceDictionary? resources = Application.Current?.Resources;
@@ -23,53 +23,23 @@ public static class ThemeService
 			return;
 		}
 
-		ResourceDictionary themeDictionary = new ResourceDictionary
-		{
-			Source = isDark ? DarkThemeUri : LightThemeUri
-		};
-
-		int existingThemeIndex = -1;
+		Uri target = isDark ? DarkThemeUri : LightThemeUri;
 		for (int i = 0; i < resources.MergedDictionaries.Count; i++)
 		{
-			Uri? source = resources.MergedDictionaries[i].Source;
-			if (source != null && (source.OriginalString.EndsWith("light.xaml", StringComparison.OrdinalIgnoreCase) ||
-			                      source.OriginalString.EndsWith("dark.xaml", StringComparison.OrdinalIgnoreCase)))
+			ResourceDictionary current = resources.MergedDictionaries[i];
+			string? source = current.Source?.OriginalString;
+			if (source == null || (!source.EndsWith("Light.xaml", StringComparison.OrdinalIgnoreCase) &&
+			                       !source.EndsWith("Dark.xaml", StringComparison.OrdinalIgnoreCase)))
 			{
-				existingThemeIndex = i;
-				break;
+				continue;
 			}
-		}
-
-		if (existingThemeIndex >= 0)
-		{
-			resources.MergedDictionaries[existingThemeIndex] = themeDictionary;
-		}
-		else
-		{
-			resources.MergedDictionaries.Add(themeDictionary);
-		}
-
-		foreach (DictionaryEntry entry in themeDictionary)
-		{
-			if (entry.Value is SolidColorBrush sourceBrush)
+			if (!source.EndsWith(isDark ? "Dark.xaml" : "Light.xaml", StringComparison.OrdinalIgnoreCase))
 			{
-				if (resources[entry.Key] is SolidColorBrush existingBrush && !existingBrush.IsFrozen)
-				{
-					existingBrush.Color = sourceBrush.Color;
-				}
-				else
-				{
-					resources[entry.Key] = sourceBrush.Clone();
-				}
+				// One dictionary swap updates all DynamicResource references in a single pass.
+				resources.MergedDictionaries[i] = _inactiveTheme ?? new ResourceDictionary { Source = target };
+				_inactiveTheme = current;
 			}
-			else if (entry.Value is Freezable freezable)
-			{
-				resources[entry.Key] = freezable.Clone();
-			}
-			else
-			{
-				resources[entry.Key] = entry.Value;
-			}
+			break;
 		}
 
 		if (Application.Current != null)

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -15,6 +16,11 @@ public static class BackgroundEffectService
 
 	public const int MinReadablePanelOpacity = 78;
 
+	private static readonly WallpaperCache LightWallpaper = new();
+	private static readonly WallpaperCache DarkWallpaper = new();
+
+	private static int _requestId;
+
 	public static void Apply(Window? window, AppSettings? settings)
 	{
 		if (window == null || settings == null)
@@ -25,22 +31,45 @@ public static class BackgroundEffectService
 		{
 			return;
 		}
-		BackgroundConfig config = GetActiveConfig(settings);
-		bool hasImageBackground = CanRender(config);
-		ApplyPanelOpacity(settings, hasImageBackground);
-		ApplyContrastSubtleText(settings.IsDarkMode, hasImageBackground);
-		ApplyScrollBarStyle(settings.IsDarkMode, hasImageBackground);
-		if (!hasImageBackground)
+		BackgroundConfig config = GetConfig(settings, settings.IsDarkMode);
+		var wallpaper = settings.IsDarkMode ? DarkWallpaper : LightWallpaper;
+		int requestId = ++_requestId;
+		Task<ImageBrush?>? pending = wallpaper.GetImage(config);
+		if (requestId == 1)
+		{
+			var alternate = settings.IsDarkMode ? LightWallpaper : DarkWallpaper;
+			_ = alternate.GetImage(GetConfig(settings, !settings.IsDarkMode));
+		}
+		_ = ApplyWallpaperAsync(imageLayer, overlayLayer, settings, config, pending, requestId);
+	}
+
+	private static async Task ApplyWallpaperAsync(Grid imageLayer, Border overlayLayer, AppSettings settings,
+		BackgroundConfig config, Task<ImageBrush?>? pending, int requestId)
+	{
+		if (pending is { IsCompleted: false })
+		{
+			ApplyColors(settings, hasImageBackground: false);
+			ClearLayers(imageLayer, overlayLayer);
+		}
+		ImageBrush? image = pending == null ? null : await pending;
+		if (requestId != _requestId || imageLayer.Dispatcher.HasShutdownStarted)
+		{
+			return;
+		}
+		ApplyColors(settings, image != null);
+		if (image == null)
 		{
 			ClearLayers(imageLayer, overlayLayer);
-			SetPageRootTransparent(isTransparent: false);
 			return;
 		}
 		int strength = NormalizeStrength(config.Strength);
 		imageLayer.Visibility = Visibility.Visible;
 		imageLayer.Opacity = 1.0;
-		imageLayer.Background = CreateImageBrush(config.ImagePath);
-		imageLayer.Effect = null;
+		imageLayer.Background = image;
+		if (config.Style != BackgroundStyle.FrostedGlass)
+		{
+			imageLayer.Effect = null;
+		}
 		overlayLayer.Visibility = Visibility.Visible;
 		switch (config.Style)
 		{
@@ -52,10 +81,11 @@ public static class BackgroundEffectService
 			overlayLayer.Effect = null;
 			break;
 		case BackgroundStyle.FrostedGlass:
-			imageLayer.Effect = new BlurEffect
+			double radius = 2.0 + strength / 100.0 * 18.0;
+			if (imageLayer.Effect is not BlurEffect blur || blur.Radius != radius)
 			{
-				Radius = 2.0 + strength / 100.0 * 18.0
-			};
+				imageLayer.Effect = new BlurEffect { Radius = radius };
+			}
 			overlayLayer.Background = new SolidColorBrush(
 				settings.IsDarkMode
 					? Color.FromArgb((byte)Math.Clamp(36 + strength, 0, 220), 8, 18, 32)
@@ -72,7 +102,14 @@ public static class BackgroundEffectService
 			overlayLayer.Effect = null;
 			break;
 		}
-		SetPageRootTransparent(isTransparent: true);
+	}
+
+	private static void ApplyColors(AppSettings settings, bool hasImageBackground)
+	{
+		ApplyPanelOpacity(settings, hasImageBackground);
+		ApplyContrastSubtleText(settings.IsDarkMode, hasImageBackground);
+		ApplyScrollBarStyle(settings.IsDarkMode, hasImageBackground);
+		SetPageRootTransparent(hasImageBackground);
 	}
 
 	public static void Reset(Window? window, AppSettings settings, bool isDarkMode)
@@ -92,18 +129,51 @@ public static class BackgroundEffectService
 		Apply(window, settings);
 	}
 
-	private static BackgroundConfig GetActiveConfig(AppSettings settings)
+	private static BackgroundConfig GetConfig(AppSettings settings, bool isDark)
 	{
-		if (settings.IsDarkMode)
+		if (isDark)
 		{
 			return new BackgroundConfig(settings.DarkBackgroundImagePath ?? string.Empty, settings.DarkBackgroundStyle, settings.DarkBackgroundEffectStrength);
 		}
 		return new BackgroundConfig(settings.LightBackgroundImagePath ?? string.Empty, settings.LightBackgroundStyle, settings.LightBackgroundEffectStrength);
 	}
 
-	private static bool CanRender(BackgroundConfig config)
+	private sealed class WallpaperCache
 	{
-		return config.Style != BackgroundStyle.None && !string.IsNullOrWhiteSpace(config.ImagePath) && File.Exists(config.ImagePath);
+		private string? _path;
+		private DateTime _modified;
+		private Task<ImageBrush?>? _image;
+
+		public Task<ImageBrush?>? GetImage(BackgroundConfig config)
+		{
+			if (config.Style == BackgroundStyle.None || !File.Exists(config.ImagePath))
+			{
+				_image = null;
+				return null;
+			}
+
+			DateTime modified = File.GetLastWriteTimeUtc(config.ImagePath);
+			if (_image == null || _modified != modified || !string.Equals(_path, config.ImagePath, StringComparison.OrdinalIgnoreCase))
+			{
+				_path = config.ImagePath;
+				_modified = modified;
+				_image = Task.Run(() => LoadImage(config.ImagePath));
+			}
+			return _image;
+		}
+
+		private static ImageBrush? LoadImage(string path)
+		{
+			try
+			{
+				return CreateImageBrush(path);
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or FormatException or ArgumentException)
+			{
+				AppServices.Logger.Error("Could not load wallpaper", ex);
+				return null;
+			}
+		}
 	}
 
 	private static bool TryFindWindowElements(Window window, out Grid? imageLayer, out Border? overlayLayer)
@@ -131,21 +201,7 @@ public static class BackgroundEffectService
 			return;
 		}
 		Color target = isTransparent ? Colors.Transparent : ResolveAppBgColor(resources);
-		if (resources["PageRootBgBrush"] is SolidColorBrush brush)
-		{
-			if (!brush.IsFrozen)
-			{
-				brush.Color = target;
-			}
-			else
-			{
-				SolidColorBrush clone = brush.Clone();
-				clone.Color = target;
-				resources["PageRootBgBrush"] = clone;
-			}
-			return;
-		}
-		resources["PageRootBgBrush"] = new SolidColorBrush(target);
+		SetBrushColor(resources, "PageRootBgBrush", target);
 	}
 
 	private static Color ResolveAppBgColor(ResourceDictionary resources)
@@ -186,14 +242,7 @@ public static class BackgroundEffectService
 			? (hasImageBackground ? "#AFC2DE" : "#94A8C6")
 			: (hasImageBackground ? "#334155" : "#475569");
 		Color target = (Color)ColorConverter.ConvertFromString(hex);
-		if (resources["SubtleTextBrush"] is SolidColorBrush brush && !brush.IsFrozen)
-		{
-			brush.Color = target;
-		}
-		else
-		{
-			resources["SubtleTextBrush"] = new SolidColorBrush(target);
-		}
+		SetBrushColor(resources, "SubtleTextBrush", target);
 	}
 
 	private static void ApplyScrollBarStyle(bool isDarkMode, bool hasImageBackground)
@@ -228,42 +277,29 @@ public static class BackgroundEffectService
 	private static void SetBrushWithOpacity(ResourceDictionary resources, string key, Color baseColor, int opacityPercent)
 	{
 		byte alpha = (byte)Math.Clamp((int)Math.Round(opacityPercent * 2.55), 0, 255);
-		Color target = Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B);
-		if (resources[key] is SolidColorBrush brush)
-		{
-			if (!brush.IsFrozen)
-			{
-				brush.Color = target;
-			}
-			else
-			{
-				SolidColorBrush clone = brush.Clone();
-				clone.Color = target;
-				resources[key] = clone;
-			}
-			return;
-		}
-		resources[key] = new SolidColorBrush(target);
+		SetBrushColor(resources, key, Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
 	}
 
 	private static void UpdateAlphaBrush(ResourceDictionary resources, string key, byte r, byte g, byte b, byte a)
 	{
-		Color target = Color.FromArgb(a, r, g, b);
+		SetBrushColor(resources, key, Color.FromArgb(a, r, g, b));
+	}
+
+	private static void SetBrushColor(ResourceDictionary resources, string key, Color color)
+	{
 		if (resources[key] is SolidColorBrush brush)
 		{
+			if (brush.Color == color)
+			{
+				return;
+			}
 			if (!brush.IsFrozen)
 			{
-				brush.Color = target;
+				brush.Color = color;
+				return;
 			}
-			else
-			{
-				SolidColorBrush clone = brush.Clone();
-				clone.Color = target;
-				resources[key] = clone;
-			}
-			return;
 		}
-		resources[key] = new SolidColorBrush(target);
+		resources[key] = new SolidColorBrush(color);
 	}
 
 	private static ImageBrush CreateImageBrush(string imagePath)
@@ -272,15 +308,17 @@ public static class BackgroundEffectService
 		image.BeginInit();
 		image.UriSource = new Uri(imagePath, UriKind.Absolute);
 		image.CacheOption = BitmapCacheOption.OnLoad;
-		image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+		image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.IgnoreImageCache;
 		image.EndInit();
 		image.Freeze();
-		return new ImageBrush(image)
+		var brush = new ImageBrush(image)
 		{
 			Stretch = Stretch.UniformToFill,
 			AlignmentX = AlignmentX.Center,
 			AlignmentY = AlignmentY.Center
 		};
+		brush.Freeze();
+		return brush;
 	}
 
 	private static int NormalizeStrength(int strength)

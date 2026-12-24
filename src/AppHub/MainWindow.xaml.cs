@@ -44,7 +44,6 @@ public partial class MainWindow : Window
 		base.SourceInitialized += OnSourceInitialized;
 		base.Closed += OnClosed;
 		ToastService.ToastRequested += OnToastRequested;
-		BackgroundEffectService.Apply(this, AppServices.Config.Settings);
 		SyncThemeButtonVisual();
 		_globalHotkeyService = new GlobalHotkeyService(this, ShowLauncher);
 		ApplyGlobalHotkey();
@@ -117,6 +116,11 @@ public partial class MainWindow : Window
 
 	private void OnToggleThemeClick(object sender, RoutedEventArgs e)
 	{
+		if (MainTabControl.SelectedIndex == 1 && SettingsPageView.DataContext is SettingsViewModel activeSettings)
+		{
+			activeSettings.IsDarkMode = !activeSettings.IsDarkMode;
+			return;
+		}
 		if (OverviewPageView?.DataContext is OverviewViewModel overviewVm)
 		{
 			overviewVm.IsDarkMode = !overviewVm.IsDarkMode;
@@ -128,32 +132,47 @@ public partial class MainWindow : Window
 			ThemeService.ApplyTheme(nextDark);
 			BackgroundEffectService.Apply(this, AppServices.Config.Settings);
 			AppServices.Storage.ScheduleSave(AppServices.Config);
+			SyncThemeButtonVisual();
 		}
 		if (SettingsPageView?.DataContext is SettingsViewModel settingsVm)
 		{
 			settingsVm.SyncFromGlobalSettings();
 		}
-		SyncThemeButtonVisual();
 	}
 
 	private void OnToggleSidebarClick(object sender, RoutedEventArgs e)
 	{
 		_isSidebarCollapsed = !_isSidebarCollapsed;
+		double startWidth = SidebarRail.Clip?.Bounds.Width ?? SidebarRail.Width;
 		double targetWidth = _isSidebarCollapsed ? CollapsedSidebarWidth : ExpandedSidebarWidth;
-		DoubleAnimation widthAnimation = new DoubleAnimation(targetWidth, TimeSpan.FromMilliseconds(180))
+		double available = PageArea.ActualWidth;
+		var duration = TimeSpan.FromMilliseconds(200);
+		var easing = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
+
+		// Lay out the page once at its final width. Keep the right edge fixed while revealing the rail.
+		PageHost.Margin = new Thickness(targetWidth, 0, 0, 0);
+		double startScale = (available - startWidth) / (available - targetWidth);
+		PageScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(startScale, 1, duration)
 		{
-			EasingFunction = new CubicEase
+			EasingFunction = easing,
+			FillBehavior = FillBehavior.Stop
+		});
+
+		SidebarRail.Width = ExpandedSidebarWidth;
+		double height = SidebarRail.ActualHeight;
+		var clip = new RectangleGeometry(new Rect(0, 0, startWidth, height));
+		SidebarRail.Clip = clip;
+		var reveal = new RectAnimation(new Rect(0, 0, targetWidth, height), duration) { EasingFunction = easing };
+		reveal.Completed += delegate
+		{
+			if (SidebarRail.Clip == clip)
 			{
-				EasingMode = EasingMode.EaseOut
+				SidebarRail.Width = targetWidth;
+				SidebarRail.Clip = null;
 			}
 		};
-		SidebarRail.BeginAnimation(WidthProperty, widthAnimation);
+		clip.BeginAnimation(RectangleGeometry.RectProperty, reveal);
 		AnimateSidebarText(!_isSidebarCollapsed);
-		SidebarFooter.Margin = _isSidebarCollapsed ? new Thickness(10, 0, 10, 18) : new Thickness(14, 0, 14, 18);
-		ThemeToggleButton.HorizontalContentAlignment = _isSidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-		ThemeToggleButton.Padding = _isSidebarCollapsed ? new Thickness(0) : new Thickness(12, 0, 12, 0);
-		SidebarToggleButton.HorizontalContentAlignment = _isSidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-		SidebarToggleButton.Padding = _isSidebarCollapsed ? new Thickness(0) : new Thickness(12, 0, 12, 0);
 		SidebarToggleIcon.Text = _isSidebarCollapsed ? "\uE76C" : "\uE76B";
 		SidebarToggleButton.ToolTip = _isSidebarCollapsed ? "展开侧边栏" : "收起侧边栏";
 	}

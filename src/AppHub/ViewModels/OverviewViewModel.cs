@@ -460,7 +460,10 @@ public sealed class OverviewViewModel : ViewModelBase
 
 	public void SyncPreferencesFromSettings()
 	{
-		IsDarkMode = _settings.IsDarkMode;
+		if (SetProperty(ref _isDarkMode, _settings.IsDarkMode, nameof(IsDarkMode)))
+		{
+			OnPropertyChanged(nameof(ThemeToggleText));
+		}
 		IsCompactMode = _settings.IsCompactList;
 		IsGridView = _settings.IsGridView;
 		SelectedApp?.RefreshActionPreferences();
