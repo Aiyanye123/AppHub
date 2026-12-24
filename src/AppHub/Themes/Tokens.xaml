@@ -37,4 +37,22 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="12" />
   </Style>
+
+  <Style x:Key="MainPanel" TargetType="{x:Type Border}" BasedOn="{StaticResource PanelBorder}">
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PanelStrokeBrush}" />
+  </Style>
+
+  <!-- Shadow only the outline so the wallpaper stays visible through the panel. -->
+  <Style x:Key="PanelShadow" TargetType="{x:Type Border}">
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="BorderBrush" Value="#24092142" />
+    <Setter Property="Effect">
+      <Setter.Value>
+        <DropShadowEffect Color="#091D39" BlurRadius="16" ShadowDepth="4" Opacity="0.6" Direction="270" />
+      </Setter.Value>
+    </Setter>
+  </Style>
 </ResourceDictionary>

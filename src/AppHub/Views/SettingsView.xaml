@@ -10,17 +10,6 @@
     <viewModels:SettingsViewModel />
   </FrameworkElement.DataContext>
   <UserControl.Resources>
-    <Style x:Key="SectionIcon" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource IconGlyph}">
-      <Setter Property="FontSize" Value="17" />
-      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-    </Style>
-    <Style x:Key="SectionTitle" TargetType="{x:Type TextBlock}">
-      <Setter Property="FontSize" Value="15.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-      <Setter Property="Margin" Value="10,0,0,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
     <Style x:Key="RowTitle" TargetType="{x:Type TextBlock}">
       <Setter Property="FontSize" Value="13.5" />
       <Setter Property="FontWeight" Value="Medium" />
@@ -28,506 +17,486 @@
     </Style>
     <Style x:Key="RowDescription" TargetType="{x:Type TextBlock}">
       <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
       <Setter Property="Margin" Value="0,3,0,0" />
       <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="SettingsTab" TargetType="TabItem">
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Height" Value="46" />
+      <Setter Property="Margin" Value="3,0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Grid Background="Transparent">
+              <Border x:Name="TabFill" Margin="0,3" CornerRadius="8">
+                <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <Border x:Name="TabLine" Height="3" Width="32" CornerRadius="1.5" VerticalAlignment="Bottom" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="TabFill" Property="Background" Value="{DynamicResource HoverBgBrush}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter TargetName="TabLine" Property="Background" Value="{DynamicResource AccentBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource PageRootBgBrush}">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="28,22,28,32" MaxWidth="920" HorizontalAlignment="Stretch">
-        <TextBlock Text="设置" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
-        <TextBlock Text="管理界面外观、启动策略、系统集成与数据备份" FontSize="12.5" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,4,0,22" />
-
-        <!-- 1. 外观与个性化 -->
-        <Border Style="{StaticResource PanelBorder}" Padding="22" Margin="0,0,0,16">
-          <StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
-              <TextBlock Text="&#xE790;" Style="{StaticResource SectionIcon}" />
-              <TextBlock Text="外观与个性化" Style="{StaticResource SectionTitle}" />
-            </StackPanel>
-
-            <!-- 主题与密度 -->
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="应用主题" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="切换浅色或深色界面配色方案，窗口标题栏将自动同步" Style="{StaticResource RowDescription}" />
+    <Grid Margin="20" MaxWidth="960">
+      <Border Style="{StaticResource PanelShadow}" />
+      <Border Style="{StaticResource MainPanel}">
+        <TabControl>
+          <TabControl.Template>
+            <ControlTemplate TargetType="TabControl">
+              <DockPanel>
+                <Border DockPanel.Dock="Top" Padding="12,8,12,0" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}">
+                  <UniformGrid Rows="1" Columns="4" IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                </Border>
+                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
+              </DockPanel>
+            </ControlTemplate>
+          </TabControl.Template>
+          <TabItem Style="{StaticResource SettingsTab}" AutomationProperties.Name="外观">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE790;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
+                <TextBlock Text="外观" />
               </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <RadioButton Content="浅色模式"
-                             GroupName="AppThemeSelector"
-                             Click="OnLightThemeClick">
-                  <RadioButton.Style>
-                    <Style TargetType="{x:Type RadioButton}" BasedOn="{StaticResource FilterChipRadioButton}">
-                      <Setter Property="IsChecked" Value="False" />
+            </TabItem.Header>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="26,24,26,28">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="应用主题" Style="{StaticResource RowTitle}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <RadioButton Content="浅色模式"
+                                 GroupName="AppThemeSelector"
+                                 Click="OnLightThemeClick">
+                      <RadioButton.Style>
+                        <Style TargetType="{x:Type RadioButton}" BasedOn="{StaticResource FilterChipRadioButton}">
+                          <Setter Property="IsChecked" Value="False" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsDarkMode}" Value="False">
+                              <Setter Property="IsChecked" Value="True" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </RadioButton.Style>
+                    </RadioButton>
+                    <RadioButton Content="深色模式"
+                                 GroupName="AppThemeSelector"
+                                 Margin="0"
+                                 Click="OnDarkThemeClick">
+                      <RadioButton.Style>
+                        <Style TargetType="{x:Type RadioButton}" BasedOn="{StaticResource FilterChipRadioButton}">
+                          <Setter Property="IsChecked" Value="False" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsDarkMode}" Value="True">
+                              <Setter Property="IsChecked" Value="True" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </RadioButton.Style>
+                    </RadioButton>
+                  </StackPanel>
+                </Grid>
+
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="紧凑列表模式" Style="{StaticResource RowTitle}" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Content="启用" AutomationProperties.Name="紧凑列表模式" IsChecked="{Binding IsCompactList}" VerticalAlignment="Center" />
+                </Grid>
+
+                <Separator Margin="0,16" Background="{DynamicResource BorderBrush}" />
+
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <RadioButton Content="浅色壁纸" GroupName="Wallpaper" Style="{StaticResource FilterChipRadioButton}"
+                                 IsChecked="{Binding IsEditingLightBackground, Mode=TwoWay}" />
+                    <RadioButton Content="深色壁纸" GroupName="Wallpaper" Style="{StaticResource FilterChipRadioButton}" Margin="0"
+                                 IsChecked="{Binding IsEditingDarkBackground, Mode=TwoWay}" />
+                  </StackPanel>
+                  <TextBlock Text="壁纸与效果" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBlock Text="{Binding BackgroundThemeHint}">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource RowDescription}">
                       <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsDarkMode}" Value="False">
-                          <Setter Property="IsChecked" Value="True" />
+                        <DataTrigger Binding="{Binding BackgroundThemeHint}" Value="">
+                          <Setter Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
                       </Style.Triggers>
                     </Style>
-                  </RadioButton.Style>
-                </RadioButton>
-                <RadioButton Content="深色模式"
-                             GroupName="AppThemeSelector"
-                             Margin="0"
-                             Click="OnDarkThemeClick">
-                  <RadioButton.Style>
-                    <Style TargetType="{x:Type RadioButton}" BasedOn="{StaticResource FilterChipRadioButton}">
-                      <Setter Property="IsChecked" Value="False" />
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsDarkMode}" Value="True">
-                          <Setter Property="IsChecked" Value="True" />
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </RadioButton.Style>
-                </RadioButton>
-              </StackPanel>
-            </Grid>
+                  </TextBlock.Style>
+                </TextBlock>
 
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="紧凑列表模式" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="开启后隐藏列表中的路径副标题，单屏可容纳更多应用" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <CheckBox Grid.Column="1" Content="启用紧凑行高" IsChecked="{Binding IsCompactList}" VerticalAlignment="Center" />
-            </Grid>
-
-            <Separator Margin="0,16" Background="{DynamicResource BorderBrush}" />
-
-            <!-- 背景设置 Tab 切换 -->
-            <DockPanel Margin="0,0,0,14">
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <RadioButton Content="亮色模式背景"
-                             GroupName="BgThemeTab"
-                             Style="{StaticResource FilterChipRadioButton}"
-                             IsChecked="{Binding IsEditingLightBackground, Mode=TwoWay}" />
-                <RadioButton Content="暗色模式背景"
-                             GroupName="BgThemeTab"
-                             Margin="0"
-                             Style="{StaticResource FilterChipRadioButton}"
-                             IsChecked="{Binding IsEditingDarkBackground, Mode=TwoWay}" />
-              </StackPanel>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="自定义背景图片与效果" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="可分别为亮色和暗色模式配置独立的壁纸与磨砂/暗化滤镜" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-            </DockPanel>
-
-            <!-- 亮色背景设置面板 -->
-            <Border Background="{DynamicResource HoverBgBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="16"
-                    Visibility="{Binding IsEditingLightBackground, Converter={StaticResource BooleanToVisibilityConverter}}">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="160" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                  <TextBlock Text="亮色背景图片路径" FontSize="12.5" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,0,0,6" />
-                  <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox Grid.Column="0" Text="{Binding LightBackgroundImagePath, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="True" />
-                    <Button Grid.Column="1" Margin="8,0,0,0" Content="选择图片" Style="{StaticResource SecondaryButton}" Click="OnBrowseLightBackgroundImage" />
-                    <Button Grid.Column="2" Margin="8,0,0,0" Content="重置" Style="{StaticResource SubtleButton}" Click="OnResetLightBackgroundImage" />
-                  </Grid>
-
-                  <Grid Margin="0,14,0,0">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="110" />
-                      <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
+                <Grid Margin="0,16,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="210" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <Border CornerRadius="9" Height="132" Background="{DynamicResource HoverBgBrush}" ClipToBounds="True">
+                    <Grid>
+                      <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="背景效果已关闭" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding Source, ElementName=PreviewImage}" Value="{x:Null}">
+                                <Setter Property="Text" Value="未设置壁纸" />
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding Visibility, ElementName=PreviewLayer}" Value="Visible">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                      <Grid x:Name="PreviewLayer" ClipToBounds="True">
+                        <Grid.Style>
+                          <Style TargetType="Grid">
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding Source, ElementName=PreviewImage}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding EditingStyle}" Value="{x:Static models:BackgroundStyle.None}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </Grid.Style>
+                        <Image x:Name="PreviewImage" Stretch="UniformToFill" Source="{Binding EditingPreview}" />
+                        <Border x:Name="PreviewTint" />
+                      </Grid>
+                    </Grid>
+                  </Border>
+                  <Grid Grid.Column="1" Margin="22,0,0,0" VerticalAlignment="Center">
                     <Grid.RowDefinitions>
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="亮色背景方案" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
-                    <ComboBox Grid.Row="0" Grid.Column="1" Width="220" HorizontalAlignment="Left" SelectedValuePath="Tag" SelectedValue="{Binding LightBackgroundStyle, Mode=TwoWay}">
-                      <ComboBoxItem Content="仅背景图" Tag="{x:Static models:BackgroundStyle.ImageOnly}" />
-                      <ComboBoxItem Content="玻璃磨砂" Tag="{x:Static models:BackgroundStyle.FrostedGlass}" />
-                      <ComboBoxItem Content="暗化聚焦" Tag="{x:Static models:BackgroundStyle.Dimmed}" />
-                      <ComboBoxItem Content="关闭背景效果" Tag="{x:Static models:BackgroundStyle.None}" />
-                    </ComboBox>
-
-                    <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,14,0,0" Text="效果强度" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
-                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0" VerticalAlignment="Center">
-                      <Slider Width="220" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding LightBackgroundEffectStrength, Mode=TwoWay}" VerticalAlignment="Center" IsEnabled="{Binding IsLightEffectStrengthEnabled}" />
-                      <TextBlock Width="48" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding LightBackgroundEffectStrength, StringFormat={}{0:F0}%}" />
-                      <Button Margin="10,0,0,0" Content="默认" Style="{StaticResource SubtleButton}" Padding="8,4" Click="OnResetLightBackgroundStrength" IsEnabled="{Binding IsLightEffectStrengthEnabled}" />
-                    </StackPanel>
-                  </Grid>
-                </StackPanel>
-
-                <!-- 亮色壁纸缩略预览 -->
-                <Border Grid.Column="1"
-                        Height="104"
-                        CornerRadius="8"
-                        Background="{DynamicResource CardBgBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        ClipToBounds="True"
-                        VerticalAlignment="Center">
-                  <Grid>
-                    <TextBlock Text="未设置亮色壁纸" FontSize="11.5" Foreground="{DynamicResource SubtleTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    <Image Source="{Binding LightBackgroundPreview}" Stretch="UniformToFill" Visibility="{Binding HasLightBackgroundPreview, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                  </Grid>
-                </Border>
-              </Grid>
-            </Border>
-
-            <!-- 暗色背景设置面板 -->
-            <Border Background="{DynamicResource HoverBgBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="16"
-                    Visibility="{Binding IsEditingDarkBackground, Converter={StaticResource BooleanToVisibilityConverter}}">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="160" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                  <TextBlock Text="暗色背景图片路径" FontSize="12.5" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,0,0,6" />
-                  <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox Grid.Column="0" Text="{Binding DarkBackgroundImagePath, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="True" />
-                    <Button Grid.Column="1" Margin="8,0,0,0" Content="选择图片" Style="{StaticResource SecondaryButton}" Click="OnBrowseDarkBackgroundImage" />
-                    <Button Grid.Column="2" Margin="8,0,0,0" Content="重置" Style="{StaticResource SubtleButton}" Click="OnResetDarkBackgroundImage" />
-                  </Grid>
-
-                  <Grid Margin="0,14,0,0">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="110" />
-                      <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                      <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="暗色背景方案" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
-                    <ComboBox Grid.Row="0" Grid.Column="1" Width="220" HorizontalAlignment="Left" SelectedValuePath="Tag" SelectedValue="{Binding DarkBackgroundStyle, Mode=TwoWay}">
-                      <ComboBoxItem Content="仅背景图" Tag="{x:Static models:BackgroundStyle.ImageOnly}" />
-                      <ComboBoxItem Content="玻璃磨砂" Tag="{x:Static models:BackgroundStyle.FrostedGlass}" />
-                      <ComboBoxItem Content="暗化聚焦" Tag="{x:Static models:BackgroundStyle.Dimmed}" />
-                      <ComboBoxItem Content="关闭背景效果" Tag="{x:Static models:BackgroundStyle.None}" />
-                    </ComboBox>
-
-                    <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,14,0,0" Text="效果强度" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
-                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,14,0,0" VerticalAlignment="Center">
-                      <Slider Width="220" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding DarkBackgroundEffectStrength, Mode=TwoWay}" VerticalAlignment="Center" IsEnabled="{Binding IsDarkEffectStrengthEnabled}" />
-                      <TextBlock Width="48" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DarkBackgroundEffectStrength, StringFormat={}{0:F0}%}" />
-                      <Button Margin="10,0,0,0" Content="默认" Style="{StaticResource SubtleButton}" Padding="8,4" Click="OnResetDarkBackgroundStrength" IsEnabled="{Binding IsDarkEffectStrengthEnabled}" />
-                    </StackPanel>
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Content="重置" Margin="6,0,0,0" Style="{StaticResource SubtleButton}" Click="OnResetBackgroundImage" />
+                      <Button DockPanel.Dock="Right" Content="选择图片" Style="{StaticResource SecondaryButton}" Click="OnBrowseBackgroundImage" />
+                      <TextBlock Text="{Binding EditingImagePath}" TextTrimming="CharacterEllipsis" ToolTip="{Binding EditingImagePath}"
+                                 Style="{StaticResource RowDescription}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    </DockPanel>
+                    <DockPanel Grid.Row="1" Margin="0,12,0,0">
+                      <TextBlock Text="背景效果" Width="88" VerticalAlignment="Center" Style="{StaticResource RowTitle}" />
+                      <ComboBox HorizontalAlignment="Left" Width="204" SelectedValuePath="Tag" SelectedValue="{Binding EditingStyle, Mode=TwoWay}">
+                        <ComboBoxItem Content="仅背景图" Tag="{x:Static models:BackgroundStyle.ImageOnly}" />
+                        <ComboBoxItem Content="玻璃磨砂" Tag="{x:Static models:BackgroundStyle.FrostedGlass}" />
+                        <ComboBoxItem Content="暗化聚焦" Tag="{x:Static models:BackgroundStyle.Dimmed}" />
+                        <ComboBoxItem Content="关闭背景效果" Tag="{x:Static models:BackgroundStyle.None}" />
+                      </ComboBox>
+                    </DockPanel>
+                    <DockPanel Grid.Row="2" Margin="0,10,0,0">
+                      <TextBlock Text="效果强度" Width="88" VerticalAlignment="Center" Style="{StaticResource RowTitle}" />
+                      <Button DockPanel.Dock="Right" Content="默认" Style="{StaticResource SubtleButton}" Click="OnResetBackgroundStrength"
+                              IsEnabled="{Binding IsEditingStrengthEnabled}" />
+                      <TextBlock DockPanel.Dock="Right" Width="50" TextAlignment="Center" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding EditingStrength, StringFormat={}{0:F0}%}" />
+                      <Slider Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding EditingStrength, Mode=TwoWay}"
+                              VerticalAlignment="Center" IsEnabled="{Binding IsEditingStrengthEnabled}" />
+                    </DockPanel>
                   </Grid>
-                </StackPanel>
+                </Grid>
 
-                <!-- 暗色壁纸缩略预览 -->
-                <Border Grid.Column="1"
-                        Height="104"
-                        CornerRadius="8"
-                        Background="{DynamicResource CardBgBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        ClipToBounds="True"
-                        VerticalAlignment="Center">
-                  <Grid>
-                    <TextBlock Text="未设置暗色壁纸" FontSize="11.5" Foreground="{DynamicResource SubtleTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    <Image Source="{Binding DarkBackgroundPreview}" Stretch="UniformToFill" Visibility="{Binding HasDarkBackgroundPreview, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                  </Grid>
-                </Border>
-              </Grid>
-            </Border>
-
-            <!-- 全局面板不透明度（独立于 Tab 之外，明确对两种模式均生效） -->
-            <Grid Margin="0,16,0,0">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="面板不透明度（全局）" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="同时作用于浅色与深色模式下的侧边栏和列表面板（最低 78% 以保障背景图上的文字清晰可读）" Style="{StaticResource RowDescription}" />
+                <Separator Margin="0,18,0,0" Background="{DynamicResource BorderBrush}" />
+                <Grid Margin="0,16,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="面板不透明度（全局）" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="两种主题共用，最低 78% 以保证壁纸上的文字清晰可读。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider Width="180" Minimum="78" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding PanelOpacity, Mode=TwoWay}" VerticalAlignment="Center" />
+                    <TextBlock Width="46" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding PanelOpacity, StringFormat={}{0:F0}%}" />
+                    <Button Margin="10,0,0,0" Content="重置" Style="{StaticResource SubtleButton}" Padding="10,5" Click="OnResetPanelOpacity" />
+                  </StackPanel>
+                </Grid>
               </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider Width="180" Minimum="78" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding PanelOpacity, Mode=TwoWay}" VerticalAlignment="Center" />
-                <TextBlock Width="46" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding PanelOpacity, StringFormat={}{0:F0}%}" />
-                <Button Margin="10,0,0,0" Content="重置" Style="{StaticResource SubtleButton}" Padding="10,5" Click="OnResetPanelOpacity" />
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Style="{StaticResource SettingsTab}" AutomationProperties.Name="启动与进程">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE945;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
+                <TextBlock Text="启动与进程" />
               </StackPanel>
-            </Grid>
-          </StackPanel>
-        </Border>
+            </TabItem.Header>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="26,24,26,28">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="默认启动行为" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="选择新开实例，或优先激活已有窗口。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <ComboBox Grid.Column="1" Width="220" VerticalAlignment="Center" SelectedValuePath="Tag" SelectedValue="{Binding LaunchBehavior, Mode=TwoWay}">
+                    <ComboBoxItem Content="总是新开实例" Tag="{x:Static models:LaunchBehavior.NewInstance}" />
+                    <ComboBoxItem Content="优先切换到已运行窗口" Tag="{x:Static models:LaunchBehavior.FocusExisting}" />
+                  </ComboBox>
+                </Grid>
 
-        <!-- 2. 启动与进程行为 -->
-        <Border Style="{StaticResource PanelBorder}" Padding="22" Margin="0,0,0,16">
-          <StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
-              <TextBlock Text="&#xE945;" Style="{StaticResource SectionIcon}" />
-              <TextBlock Text="启动与进程行为" Style="{StaticResource SectionTitle}" />
-            </StackPanel>
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
 
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="默认启动行为" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="选择点击启动时是总是启动新进程，还是优先激活已在运行的窗口" Style="{StaticResource RowDescription}" />
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="状态刷新间隔" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="前台每 1–60 秒检测一次，最小化到托盘后自动降低频率。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider Width="180" Minimum="1" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding RefreshIntervalSeconds, Mode=TwoWay}" VerticalAlignment="Center" />
+                    <TextBlock Width="52" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Text="{Binding RefreshIntervalSeconds, StringFormat={}{0:0} 秒}" />
+                  </StackPanel>
+                </Grid>
+
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="优雅关闭等待时间" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="发送关闭指令后，等待应用自行退出的时间（1–120 秒）。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider Width="180" Minimum="1" Maximum="120" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding CloseGracePeriodSeconds, Mode=TwoWay}" VerticalAlignment="Center" />
+                    <TextBlock Width="52" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Text="{Binding CloseGracePeriodSeconds, StringFormat={}{0:0} 秒}" />
+                  </StackPanel>
+                </Grid>
+
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="允许强制终止进程" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="等待超时后可强制结束进程，未保存的内容可能丢失。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Content="允许强制结束" IsChecked="{Binding AllowForceKill}" VerticalAlignment="Center" />
+                </Grid>
               </StackPanel>
-              <ComboBox Grid.Column="1" Width="220" VerticalAlignment="Center" SelectedValuePath="Tag" SelectedValue="{Binding LaunchBehavior, Mode=TwoWay}">
-                <ComboBoxItem Content="总是新开实例" Tag="{x:Static models:LaunchBehavior.NewInstance}" />
-                <ComboBoxItem Content="优先切换到已运行窗口" Tag="{x:Static models:LaunchBehavior.FocusExisting}" />
-              </ComboBox>
-            </Grid>
-
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="状态刷新间隔" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="前台自动检测进程运行状态的时间间隔（范围 1 - 60 秒，最小化到托盘后自动降低频率）" Style="{StaticResource RowDescription}" />
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Style="{StaticResource SettingsTab}" AutomationProperties.Name="系统集成">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE770;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
+                <TextBlock Text="系统集成" />
               </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider Width="180" Minimum="1" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding RefreshIntervalSeconds, Mode=TwoWay}" VerticalAlignment="Center" />
-                <TextBlock Width="52" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Text="{Binding RefreshIntervalSeconds, StringFormat={}{0:0} 秒}" />
+            </TabItem.Header>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="26,24,26,28">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="开机自动启动" Style="{StaticResource RowTitle}" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Content="启用" AutomationProperties.Name="开机自动启动" IsChecked="{Binding AutoStart}" VerticalAlignment="Center" />
+                </Grid>
+
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="窗口始终置顶" Style="{StaticResource RowTitle}" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Content="启用" AutomationProperties.Name="窗口始终置顶" IsChecked="{Binding AlwaysOnTop}" VerticalAlignment="Center" />
+                </Grid>
+
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="托盘常用条数" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="限制托盘中置顶和最近启动的应用数，设为 0 可隐藏。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider Width="180" Minimum="0" Maximum="15" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding TrayFrequentCount, Mode=TwoWay}" VerticalAlignment="Center" />
+                    <TextBlock Width="52" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Text="{Binding TrayFrequentCountText}" />
+                  </StackPanel>
+                </Grid>
+
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="关闭按钮" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" Width="220" SelectedValuePath="Tag" SelectedValue="{Binding CloseToTray, Mode=TwoWay}">
+                    <ComboBoxItem Content="最小化到托盘">
+                      <ComboBoxItem.Tag><system:Boolean>True</system:Boolean></ComboBoxItem.Tag>
+                    </ComboBoxItem>
+                    <ComboBoxItem Content="退出 AppHub">
+                      <ComboBoxItem.Tag><system:Boolean>False</system:Boolean></ComboBoxItem.Tag>
+                    </ComboBoxItem>
+                  </ComboBox>
+                </Grid>
+
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="托盘左键" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" Width="220" SelectedValuePath="Tag" SelectedValue="{Binding TrayLeftClickAction, Mode=TwoWay}">
+                    <ComboBoxItem Content="打开主窗口" Tag="{x:Static models:TrayLeftClickAction.OpenWindow}" />
+                    <ComboBoxItem Content="原生应用菜单" Tag="{x:Static models:TrayLeftClickAction.ShowMenu}" />
+                    <ComboBoxItem Content="快捷启动面板" Tag="{x:Static models:TrayLeftClickAction.ShowQuickPanel}" />
+                  </ComboBox>
+                </Grid>
+
+                <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="全局快捷键" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="呼出主窗口并聚焦搜索框，留空关闭" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Width="220" VerticalAlignment="Center">
+                    <TextBox Text="{Binding GlobalHotkey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ToolTip="例如 Ctrl+Alt+Space" />
+                    <TextBlock Text="{Binding GlobalHotkeyError}"
+                               Foreground="{DynamicResource DangerBrush}"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Margin="0,5,0,0"
+                               Visibility="{Binding HasGlobalHotkeyError, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                  </StackPanel>
+                </Grid>
               </StackPanel>
-            </Grid>
-
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="优雅关闭等待时间" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="发送关闭指令后等待应用自行退出的最长时间（范围 1 - 120 秒）" Style="{StaticResource RowDescription}" />
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Style="{StaticResource SettingsTab}" AutomationProperties.Name="备份与日志">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE74E;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
+                <TextBlock Text="备份与日志" />
               </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider Width="180" Minimum="1" Maximum="120" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding CloseGracePeriodSeconds, Mode=TwoWay}" VerticalAlignment="Center" />
-                <TextBlock Width="52" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Text="{Binding CloseGracePeriodSeconds, StringFormat={}{0:0} 秒}" />
+            </TabItem.Header>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="26,24,26,28">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="配置文件备份与恢复" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="导入将覆盖当前应用、分组、置顶与设置，并退出 AppHub。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="导出配置" Click="OnExportConfig" />
+                    <Button Margin="10,0,0,0" Content="导入配置" Style="{StaticResource SecondaryButton}" Click="OnImportConfig" />
+                  </StackPanel>
+                </Grid>
+
+                <Separator Margin="0,16" Background="{DynamicResource BorderBrush}" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="运行日志记录" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="记录应用启动与进程控制事件，便于排查异常" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Content="启用日志" IsChecked="{Binding IsLoggingEnabled}" VerticalAlignment="Center" />
+                </Grid>
+
+                <TextBlock Text="日志存储目录" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,14,0,6" />
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBox Grid.Column="0" Text="{Binding LogDirectory, Mode=OneWay}" LostFocus="OnLogDirectoryLostFocus" />
+                  <Button Grid.Column="1" Margin="8,0,0,0" Content="浏览目录" Style="{StaticResource SecondaryButton}" Click="OnBrowseLogDirectory" />
+                  <Button Grid.Column="2" Margin="8,0,0,0" Content="打开文件夹" Style="{StaticResource SecondaryButton}" Click="OnOpenLogs" />
+                </Grid>
+
+                <Grid Margin="0,14,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="日志目录容量上限" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="设为 0 不限容量。超限先清理最早的日志，保留当天记录。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBox Width="96" Text="{Binding LogMaxSizeMb, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="MB" VerticalAlignment="Center" Margin="8,0,16,0" Foreground="{DynamicResource SecondaryTextBrush}" />
+                    <Button Content="删除所有日志" Style="{StaticResource DangerButton}" Click="OnDeleteAllLogs" />
+                  </StackPanel>
+                </Grid>
               </StackPanel>
-            </Grid>
-
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="允许强制终止进程" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="当应用超过优雅关闭等待时间仍无响应时，允许强制结束进程" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <CheckBox Grid.Column="1" Content="允许强制结束" IsChecked="{Binding AllowForceKill}" VerticalAlignment="Center" />
-            </Grid>
-          </StackPanel>
-        </Border>
-
-        <!-- 3. 系统集成 -->
-        <Border Style="{StaticResource PanelBorder}" Padding="22" Margin="0,0,0,16">
-          <StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
-              <TextBlock Text="&#xE770;" Style="{StaticResource SectionIcon}" />
-              <TextBlock Text="系统集成" Style="{StaticResource SectionTitle}" />
-            </StackPanel>
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="开机自动启动" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="登录 Windows 时自动在后台启动 AppHub" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <CheckBox Grid.Column="1" Content="开机自启" IsChecked="{Binding AutoStart}" VerticalAlignment="Center" />
-            </Grid>
-
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="窗口始终置顶" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="保持 AppHub 主窗口固定在其他普通窗口上方" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <CheckBox Grid.Column="1" Content="始终置顶" IsChecked="{Binding AlwaysOnTop}" VerticalAlignment="Center" />
-            </Grid>
-
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="托盘常用条数" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="托盘菜单“常用”分区展示的置顶与最近启动应用数量上限（0 表示隐藏该分区）" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider Width="180" Minimum="0" Maximum="15" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding TrayFrequentCount, Mode=TwoWay}" VerticalAlignment="Center" />
-                <TextBlock Width="52" Margin="10,0,0,0" VerticalAlignment="Center" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Text="{Binding TrayFrequentCountText}" />
-              </StackPanel>
-            </Grid>
-
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Text="关闭按钮" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
-              <ComboBox Grid.Column="1" Width="220" SelectedValuePath="Tag" SelectedValue="{Binding CloseToTray, Mode=TwoWay}">
-                <ComboBoxItem Content="最小化到托盘">
-                  <ComboBoxItem.Tag><system:Boolean>True</system:Boolean></ComboBoxItem.Tag>
-                </ComboBoxItem>
-                <ComboBoxItem Content="退出 AppHub">
-                  <ComboBoxItem.Tag><system:Boolean>False</system:Boolean></ComboBoxItem.Tag>
-                </ComboBoxItem>
-              </ComboBox>
-            </Grid>
-
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Text="托盘左键" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
-              <ComboBox Grid.Column="1" Width="220" SelectedValuePath="Tag" SelectedValue="{Binding TrayLeftClickAction, Mode=TwoWay}">
-                <ComboBoxItem Content="打开主窗口" Tag="{x:Static models:TrayLeftClickAction.OpenWindow}" />
-                <ComboBoxItem Content="弹出应用菜单" Tag="{x:Static models:TrayLeftClickAction.ShowMenu}" />
-              </ComboBox>
-            </Grid>
-
-            <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                <TextBlock Text="全局快捷键" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="呼出主窗口并聚焦搜索框，留空关闭" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Width="220" VerticalAlignment="Center">
-                <TextBox Text="{Binding GlobalHotkey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ToolTip="例如 Ctrl+Alt+Space" />
-                <TextBlock Text="{Binding GlobalHotkeyError}"
-                           Foreground="{DynamicResource DangerBrush}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,5,0,0"
-                           Visibility="{Binding HasGlobalHotkeyError, Converter={StaticResource BooleanToVisibilityConverter}}" />
-              </StackPanel>
-            </Grid>
-          </StackPanel>
-        </Border>
-
-        <!-- 4. 数据备份与日志 -->
-        <Border Style="{StaticResource PanelBorder}" Padding="22">
-          <StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
-              <TextBlock Text="&#xE74E;" Style="{StaticResource SectionIcon}" />
-              <TextBlock Text="数据备份与日志" Style="{StaticResource SectionTitle}" />
-            </StackPanel>
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="配置文件备份与恢复" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="导出或恢复应用列表、分组、置顶状态与设置项" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="导出配置" Click="OnExportConfig" />
-                <Button Margin="10,0,0,0" Content="导入配置" Style="{StaticResource SecondaryButton}" Click="OnImportConfig" />
-              </StackPanel>
-            </Grid>
-
-            <Separator Margin="0,16" Background="{DynamicResource BorderBrush}" />
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="运行日志记录" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="记录应用启动与进程控制事件，便于排查异常" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <CheckBox Grid.Column="1" Content="启用日志" IsChecked="{Binding IsLoggingEnabled}" VerticalAlignment="Center" />
-            </Grid>
-
-            <TextBlock Text="日志存储目录" FontSize="12.5" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,14,0,6" />
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBox Grid.Column="0" Text="{Binding LogDirectory, Mode=OneWay}" LostFocus="OnLogDirectoryLostFocus" />
-              <Button Grid.Column="1" Margin="8,0,0,0" Content="浏览目录" Style="{StaticResource SecondaryButton}" Click="OnBrowseLogDirectory" />
-              <Button Grid.Column="2" Margin="8,0,0,0" Content="打开文件夹" Style="{StaticResource SecondaryButton}" Click="OnOpenLogs" />
-            </Grid>
-
-            <Grid Margin="0,14,0,0">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="日志目录容量上限" Style="{StaticResource RowTitle}" />
-                <TextBlock Text="0 表示不限制。超过上限时，从最旧的历史日志开始清理，当天日志保留。" Style="{StaticResource RowDescription}" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBox Width="96" Text="{Binding LogMaxSizeMb, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock Text="MB" VerticalAlignment="Center" Margin="8,0,16,0" Foreground="{DynamicResource SubtleTextBrush}" />
-                <Button Content="删除所有日志" Style="{StaticResource DangerButton}" Click="OnDeleteAllLogs" />
-              </StackPanel>
-            </Grid>
-          </StackPanel>
-        </Border>
-      </StackPanel>
-    </ScrollViewer>
+            </ScrollViewer>
+          </TabItem>
+        </TabControl>
+      </Border>
+    </Grid>
   </Grid>
 </UserControl>

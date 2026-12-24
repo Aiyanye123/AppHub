@@ -223,7 +223,7 @@ public sealed class AppCatalogService
 		return _config.Apps.Select((ApplicationItem app) => NormalizeGroupName(app.GroupName))
 			.Where((string groupName) => !string.IsNullOrWhiteSpace(groupName))
 			.Distinct(StringComparer.OrdinalIgnoreCase)
-			.OrderBy((string groupName) => groupName, StringComparer.OrdinalIgnoreCase)
+			.OrderBy((string groupName) => groupName, StringComparer.CurrentCultureIgnoreCase)
 			.ToList();
 	}
 

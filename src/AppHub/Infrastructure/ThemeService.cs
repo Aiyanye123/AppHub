@@ -76,8 +76,12 @@ public static class ThemeService
 		{
 			foreach (Window window in Application.Current.Windows)
 			{
-				ApplyWindowChromeTheme(window, isDark);
+				if (window.WindowStyle != WindowStyle.None)
+				{
+					ApplyWindowChromeTheme(window, isDark);
+				}
 			}
+			App.TrayIconService?.RefreshTheme();
 		}
 	}
 

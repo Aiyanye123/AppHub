@@ -38,6 +38,12 @@
   <SolidColorBrush x:Key="DangerSubtleBgBrush" po:Freeze="False" Color="#2D161B" />
 
   <SolidColorBrush x:Key="AccentBrush" po:Freeze="False" Color="#38BDF8" />
+  <SolidColorBrush x:Key="SecondaryTextBrush" Color="#CAD9ED" />
+  <SolidColorBrush x:Key="PanelStrokeBrush" Color="#595F7E9D" />
+  <SolidColorBrush x:Key="SegmentTrackBrush" Color="#CA081423" />
+  <SolidColorBrush x:Key="TileBrush" Color="#452E425B" />
+  <SolidColorBrush x:Key="ScrimBrush" Color="#73030B17" />
+  <SolidColorBrush x:Key="FileDropBrush" Color="#EB102A42" />
   <SolidColorBrush x:Key="SuccessBrush" po:Freeze="False" Color="#30D16F" />
   <SolidColorBrush x:Key="WarningBrush" po:Freeze="False" Color="#FBBF24" />
   <SolidColorBrush x:Key="TextBrush" po:Freeze="False" Color="#EAF2FF" />

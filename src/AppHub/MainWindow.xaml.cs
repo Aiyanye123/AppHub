@@ -149,9 +149,6 @@ public partial class MainWindow : Window
 		};
 		SidebarRail.BeginAnimation(WidthProperty, widthAnimation);
 		AnimateSidebarText(!_isSidebarCollapsed);
-		BrandContainer.Margin = _isSidebarCollapsed ? new Thickness(12, 22, 12, 24) : new Thickness(18, 22, 18, 24);
-		BrandRow.HorizontalAlignment = _isSidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-		MainTabControl.Margin = _isSidebarCollapsed ? new Thickness(10, 0, 10, 16) : new Thickness(10, 0, 10, 16);
 		SidebarFooter.Margin = _isSidebarCollapsed ? new Thickness(10, 0, 10, 18) : new Thickness(14, 0, 14, 18);
 		ThemeToggleButton.HorizontalContentAlignment = _isSidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
 		ThemeToggleButton.Padding = _isSidebarCollapsed ? new Thickness(0) : new Thickness(12, 0, 12, 0);
@@ -174,7 +171,10 @@ public partial class MainWindow : Window
 			{
 				opacityAnimation.Completed += delegate
 				{
-					element.Visibility = Visibility.Collapsed;
+					if (_isSidebarCollapsed)
+					{
+						element.Visibility = Visibility.Collapsed;
+					}
 				};
 			}
 			element.BeginAnimation(OpacityProperty, opacityAnimation);

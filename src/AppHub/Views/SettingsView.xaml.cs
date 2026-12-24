@@ -1,9 +1,12 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
 using AppHub.Infrastructure;
 using AppHub.Models;
 using AppHub.ViewModels;
@@ -19,6 +22,8 @@ public partial class SettingsView : UserControl
 	public SettingsView()
 	{
 		InitializeComponent();
+		ViewModel.PropertyChanged += OnPreviewSettingChanged;
+		UpdateWallpaperPreview();
 	}
 
 	private void OnLoaded(object sender, RoutedEventArgs e)
@@ -172,50 +177,86 @@ public partial class SettingsView : UserControl
 		}
 	}
 
-	private void OnBrowseLightBackgroundImage(object sender, RoutedEventArgs e)
+	private void OnPreviewSettingChanged(object? sender, PropertyChangedEventArgs e)
 	{
-		string? selected = SelectBackgroundImage("选择亮色背景图片", ViewModel.LightBackgroundImagePath);
-		if (!string.IsNullOrWhiteSpace(selected))
+		if (e.PropertyName is nameof(SettingsViewModel.EditingStyle) or nameof(SettingsViewModel.EditingStrength)
+			or nameof(SettingsViewModel.EditingPreview))
 		{
-			ViewModel.LightBackgroundImagePath = selected;
-			if (ViewModel.LightBackgroundStyle == BackgroundStyle.None)
-			{
-				ViewModel.LightBackgroundStyle = BackgroundStyle.ImageOnly;
-			}
+			UpdateWallpaperPreview();
 		}
 	}
 
-	private void OnResetLightBackgroundImage(object sender, RoutedEventArgs e)
+	private void UpdateWallpaperPreview()
 	{
-		ViewModel.ResetLightBackground();
+		bool dark = ViewModel.IsEditingDarkBackground;
+		int strength = (int)ViewModel.EditingStrength;
+		PreviewImage.Effect = null;
+		Color tint;
+		switch (ViewModel.EditingStyle)
+		{
+		case BackgroundStyle.ImageOnly:
+			tint = dark ? Color.FromArgb(40, 6, 16, 29) : Color.FromArgb(28, 255, 255, 255);
+			break;
+		case BackgroundStyle.FrostedGlass:
+			// Scale the window blur to the thumbnail while retaining the full overlay opacity.
+			PreviewImage.Effect = new BlurEffect { Radius = (2 + strength * 0.18) * 0.2 };
+			byte alpha = (byte)(36 + strength);
+			tint = dark ? Color.FromArgb(alpha, 8, 18, 32) : Color.FromArgb(alpha, 255, 255, 255);
+			break;
+		case BackgroundStyle.Dimmed:
+			tint = Color.FromArgb((byte)(28 + strength), 10, 18, 30);
+			break;
+		default:
+			tint = Colors.Transparent;
+			break;
+		}
+		PreviewTint.Background = new SolidColorBrush(tint);
 	}
 
-	private void OnResetLightBackgroundStrength(object sender, RoutedEventArgs e)
+	private void OnBrowseBackgroundImage(object sender, RoutedEventArgs e)
 	{
-		ViewModel.ResetLightBackgroundStrength();
-	}
-
-	private void OnBrowseDarkBackgroundImage(object sender, RoutedEventArgs e)
-	{
-		string? selected = SelectBackgroundImage("选择暗色背景图片", ViewModel.DarkBackgroundImagePath);
-		if (!string.IsNullOrWhiteSpace(selected))
+		bool dark = ViewModel.IsEditingDarkBackground;
+		string? selected = SelectBackgroundImage(dark ? "选择深色壁纸" : "选择浅色壁纸", ViewModel.EditingImagePath);
+		if (string.IsNullOrWhiteSpace(selected))
+		{
+			return;
+		}
+		if (dark)
 		{
 			ViewModel.DarkBackgroundImagePath = selected;
-			if (ViewModel.DarkBackgroundStyle == BackgroundStyle.None)
-			{
-				ViewModel.DarkBackgroundStyle = BackgroundStyle.ImageOnly;
-			}
+		}
+		else
+		{
+			ViewModel.LightBackgroundImagePath = selected;
+		}
+		if (ViewModel.EditingStyle == BackgroundStyle.None)
+		{
+			ViewModel.EditingStyle = BackgroundStyle.ImageOnly;
 		}
 	}
 
-	private void OnResetDarkBackgroundImage(object sender, RoutedEventArgs e)
+	private void OnResetBackgroundImage(object sender, RoutedEventArgs e)
 	{
-		ViewModel.ResetDarkBackground();
+		if (ViewModel.IsEditingDarkBackground)
+		{
+			ViewModel.ResetDarkBackground();
+		}
+		else
+		{
+			ViewModel.ResetLightBackground();
+		}
 	}
 
-	private void OnResetDarkBackgroundStrength(object sender, RoutedEventArgs e)
+	private void OnResetBackgroundStrength(object sender, RoutedEventArgs e)
 	{
-		ViewModel.ResetDarkBackgroundStrength();
+		if (ViewModel.IsEditingDarkBackground)
+		{
+			ViewModel.ResetDarkBackgroundStrength();
+		}
+		else
+		{
+			ViewModel.ResetLightBackgroundStrength();
+		}
 	}
 
 	private void OnResetPanelOpacity(object sender, RoutedEventArgs e)

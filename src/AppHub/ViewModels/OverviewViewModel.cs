@@ -18,9 +18,9 @@ public sealed class OverviewViewModel : ViewModelBase
 
 	public const string SortManualOption = "手动";
 
-	public const string SortByNameOption = "字母";
+	public const string SortByNameOption = "名称";
 
-	public const string SortByRunningOption = "运行";
+	public const string SortByRunningOption = "运行状态";
 
 	public const string SortByGroupOption = "分组";
 
@@ -181,7 +181,17 @@ public sealed class OverviewViewModel : ViewModelBase
 		}
 	}
 
-	public string CompactModeTooltip => IsCompactMode ? "当前：紧凑列表（点击切换舒适模式）" : "当前：舒适列表（点击切换紧凑模式）";
+	public string CompactModeTooltip
+	{
+		get
+		{
+			if (IsGridView)
+			{
+				return "仅适用于列表视图";
+			}
+			return IsCompactMode ? "切换为标准行高" : "切换为紧凑行高";
+		}
+	}
 
 	public bool IsGridView
 	{
@@ -196,17 +206,12 @@ public sealed class OverviewViewModel : ViewModelBase
 				_settings.IsGridView = value;
 				AppServices.Storage.ScheduleSave(AppServices.Config);
 				OnPropertyChanged("IsListView");
-				OnPropertyChanged("ViewModeGlyph");
-				OnPropertyChanged("ViewModeTooltip");
+				OnPropertyChanged(nameof(CompactModeTooltip));
 			}
 		}
 	}
 
 	public bool IsListView => !IsGridView;
-
-	public string ViewModeGlyph => IsGridView ? "\uE8FD" : "\uF0E2";
-
-	public string ViewModeTooltip => IsGridView ? "切换为列表视图" : "切换为磁贴网格视图";
 
 	public string SelectedGroup
 	{
@@ -242,6 +247,7 @@ public sealed class OverviewViewModel : ViewModelBase
 				RequestDisplayRefresh();
 				OnPropertyChanged("CanReorder");
 				OnPropertyChanged("IsSortDirectionVisible");
+				OnPropertyChanged(nameof(SortDirectionTooltip));
 				OnPropertyChanged("IsPinFeatureEnabled");
 			}
 		}
@@ -270,7 +276,17 @@ public sealed class OverviewViewModel : ViewModelBase
 
 	public string SortDirectionGlyph => IsSortDescending ? "\uE74B" : "\uE74A";
 
-	public string SortDirectionTooltip => IsSortDescending ? "当前：降序（点击切换升序）" : "当前：升序（点击切换降序）";
+	public string SortDirectionTooltip
+	{
+		get
+		{
+			if (IsManualSortSelected)
+			{
+				return "手动排序时无需选择升降序";
+			}
+			return IsSortDescending ? "当前降序，点击切换升序" : "当前升序，点击切换降序";
+		}
+	}
 
 	public bool CanReorder => string.IsNullOrWhiteSpace(SearchQuery) && IsAllGroupsSelected && IsManualSortSelected && !IsRunningFilterActive;
 
@@ -279,6 +295,8 @@ public sealed class OverviewViewModel : ViewModelBase
 	public bool IsPinFeatureEnabled => IsManualSortSelected;
 
 	public IEnumerable<AppItemViewModel> CurrentView => _displayFilteredApps;
+
+	internal AppItemViewModel? FindApp(Guid id) => _appLookup.GetValueOrDefault(id);
 
 	public bool IsEmpty => !_displayFilteredApps.Any();
 
@@ -301,21 +319,9 @@ public sealed class OverviewViewModel : ViewModelBase
 		}
 	}
 
-	public string VisibleCountText
-	{
-		get
-		{
-			if (HasActiveFilter)
-			{
-				return $"显示 {_displayFilteredApps.Count} / {Apps.Count} 个应用";
-			}
-			if (CanReorder)
-			{
-				return $"共 {_displayFilteredApps.Count} 个应用 · 可拖拽调整顺序";
-			}
-			return $"共 {_displayFilteredApps.Count} 个应用";
-		}
-	}
+	public string VisibleCountText => CanReorder
+		? $"{_displayFilteredApps.Count} 个应用 · 可拖动排序"
+		: $"显示 {_displayFilteredApps.Count} / {Apps.Count} 个应用";
 
 	public AppItemViewModel? SelectedApp
 	{
@@ -327,6 +333,7 @@ public sealed class OverviewViewModel : ViewModelBase
 		{
 			if (SetProperty(ref _selectedApp, value, "SelectedApp"))
 			{
+				value?.RefreshActionPreferences();
 				if (value != null)
 				{
 					_selectionDismissed = false;
@@ -361,7 +368,7 @@ public sealed class OverviewViewModel : ViewModelBase
 
 	public bool ShowInspector => IsInspectorOpen && SelectedApp != null;
 
-	public string InspectorToggleText => ShowInspector ? "收起详情" : "详情面板";
+	public string InspectorToggleText => ShowInspector ? "收起详情" : "详情";
 
 	public string ThemeToggleText => IsDarkMode ? "浅色模式" : "深色模式";
 
@@ -456,6 +463,7 @@ public sealed class OverviewViewModel : ViewModelBase
 		IsDarkMode = _settings.IsDarkMode;
 		IsCompactMode = _settings.IsCompactList;
 		IsGridView = _settings.IsGridView;
+		SelectedApp?.RefreshActionPreferences();
 	}
 
 	public void LoadApps()
@@ -689,35 +697,36 @@ public sealed class OverviewViewModel : ViewModelBase
 			return pinned.Concat(source.Where(app => !app.IsPinned));
 		}
 		bool descending = string.Equals(SelectedSortDirection, SortDescendingOption, StringComparison.Ordinal);
+		StringComparer displayComparer = StringComparer.CurrentCultureIgnoreCase;
 		if (string.Equals(SelectedSort, SortByNameOption, StringComparison.Ordinal))
 		{
 			if (descending)
 			{
-				return source.OrderByDescending(app => app.DisplayName, StringComparer.OrdinalIgnoreCase)
-					.ThenByDescending(app => NormalizeGroupName(app.GroupName), StringComparer.OrdinalIgnoreCase);
+				return source.OrderByDescending(app => app.DisplayName, displayComparer)
+					.ThenByDescending(app => NormalizeGroupName(app.GroupName), displayComparer);
 			}
-			return source.OrderBy(app => app.DisplayName, StringComparer.OrdinalIgnoreCase)
-				.ThenBy(app => NormalizeGroupName(app.GroupName), StringComparer.OrdinalIgnoreCase);
+			return source.OrderBy(app => app.DisplayName, displayComparer)
+				.ThenBy(app => NormalizeGroupName(app.GroupName), displayComparer);
 		}
 		if (string.Equals(SelectedSort, SortByRunningOption, StringComparison.Ordinal))
 		{
 			if (descending)
 			{
 				return source.OrderBy(app => app.IsRunning)
-					.ThenBy(app => app.DisplayName, StringComparer.OrdinalIgnoreCase);
+					.ThenBy(app => app.DisplayName, displayComparer);
 			}
 			return source.OrderByDescending(app => app.IsRunning)
-				.ThenBy(app => app.DisplayName, StringComparer.OrdinalIgnoreCase);
+				.ThenBy(app => app.DisplayName, displayComparer);
 		}
 		if (string.Equals(SelectedSort, SortByGroupOption, StringComparison.Ordinal))
 		{
 			if (descending)
 			{
-				return source.OrderByDescending(app => NormalizeGroupName(app.GroupName), StringComparer.OrdinalIgnoreCase)
-					.ThenByDescending(app => app.DisplayName, StringComparer.OrdinalIgnoreCase);
+				return source.OrderByDescending(app => NormalizeGroupName(app.GroupName), displayComparer)
+					.ThenByDescending(app => app.DisplayName, displayComparer);
 			}
-			return source.OrderBy(app => NormalizeGroupName(app.GroupName), StringComparer.OrdinalIgnoreCase)
-				.ThenBy(app => app.DisplayName, StringComparer.OrdinalIgnoreCase);
+			return source.OrderBy(app => NormalizeGroupName(app.GroupName), displayComparer)
+				.ThenBy(app => app.DisplayName, displayComparer);
 		}
 		return source;
 	}

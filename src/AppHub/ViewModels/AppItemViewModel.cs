@@ -128,11 +128,62 @@ public sealed class AppItemViewModel : ViewModelBase
 
 	public string TargetPath => _model.TargetPath;
 
-	public string WorkingDirectoryDisplay => string.IsNullOrWhiteSpace(_model.WorkingDirectory) ? "—" : _model.WorkingDirectory;
+	public bool IsFolder => _model.SourceType == SourceType.Folder;
 
-	public string ArgumentsDisplay => string.IsNullOrWhiteSpace(_model.Arguments) ? "—" : _model.Arguments;
+	public string ArgumentsDisplay => IsFolder ? string.Empty : _model.Arguments;
 
-	public string TrackProcessText => _model.TrackProcess ? "已启用" : "不跟踪";
+	public bool ShowArguments => !string.IsNullOrWhiteSpace(ArgumentsDisplay);
+
+	public string WorkingDirectoryDisplay => _model.WorkingDirectory;
+
+	public bool ShowWorkingDirectory
+	{
+		get
+		{
+			if (IsFolder || string.IsNullOrWhiteSpace(WorkingDirectoryDisplay))
+			{
+				return false;
+			}
+			try
+			{
+				string? directory = Path.GetDirectoryName(Path.GetFullPath(TargetPath.Trim()));
+				string working = Path.TrimEndingDirectorySeparator(Path.GetFullPath(WorkingDirectoryDisplay.Trim()));
+				return !string.Equals(working, directory, StringComparison.OrdinalIgnoreCase);
+			}
+			catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+			{
+				return true;
+			}
+		}
+	}
+
+	public string LaunchLabel
+	{
+		get
+		{
+			if (IsFolder)
+			{
+				return "打开文件夹";
+			}
+			if (IsLaunching)
+			{
+				return "启动中";
+			}
+			if (!IsRunning)
+			{
+				return "启动";
+			}
+			return AppServices.Config.Settings.LaunchBehavior == LaunchBehavior.FocusExisting ? "切换" : "新开";
+		}
+	}
+
+	public bool CanForceClose => IsRunning && AppServices.Config.Settings.AllowForceKill;
+
+	public void RefreshActionPreferences()
+	{
+		OnPropertyChanged(nameof(LaunchLabel));
+		OnPropertyChanged(nameof(CanForceClose));
+	}
 
 	public bool IsPinned
 	{
@@ -160,7 +211,6 @@ public sealed class AppItemViewModel : ViewModelBase
 		{
 			if (SetProperty(ref _canTogglePin, value, "CanTogglePin"))
 			{
-				OnPropertyChanged("ShowPinBadge");
 				TogglePinCommand.NotifyCanExecuteChanged();
 			}
 		}
@@ -213,7 +263,7 @@ public sealed class AppItemViewModel : ViewModelBase
 
 	public string PinMenuText => IsPinned ? "取消置顶" : "置顶";
 
-	public bool ShowPinBadge => IsPinned && CanTogglePin;
+	public bool ShowPinBadge => IsPinned;
 
 	public bool IsRunning
 	{
@@ -229,6 +279,7 @@ public sealed class AppItemViewModel : ViewModelBase
 				{
 					IsLaunching = false;
 				}
+				RefreshActionPreferences();
 				OnPropertyChanged("StatusText");
 				OnPropertyChanged("ActiveStatusText");
 				OnPropertyChanged("ShowStatusBadge");
@@ -246,6 +297,8 @@ public sealed class AppItemViewModel : ViewModelBase
 		{
 			if (SetProperty(ref _isLaunching, value, "IsLaunching"))
 			{
+				LaunchCommand.NotifyCanExecuteChanged();
+				OnPropertyChanged(nameof(LaunchLabel));
 				OnPropertyChanged("StatusText");
 				OnPropertyChanged("ActiveStatusText");
 				OnPropertyChanged("ShowStatusBadge");
@@ -253,11 +306,21 @@ public sealed class AppItemViewModel : ViewModelBase
 		}
 	}
 
-	public bool ShowStatusBadge => IsRunning || IsLaunching;
+	public bool ShowStatusBadge => _model.SourceType != SourceType.Folder && (IsRunning || IsLaunching);
 
 	public string StatusText => IsRunning ? "运行中" : (IsLaunching ? "启动中…" : "未运行");
 
-	public string ActiveStatusText => IsRunning ? "运行中" : (IsLaunching ? "启动中…" : string.Empty);
+	public string ActiveStatusText
+	{
+		get
+		{
+			if (!ShowStatusBadge)
+			{
+				return string.Empty;
+			}
+			return IsRunning ? "运行中" : "启动中";
+		}
+	}
 
 	public bool IsActionRunning
 	{
@@ -392,12 +455,17 @@ public sealed class AppItemViewModel : ViewModelBase
 		OnPropertyChanged("GroupName");
 		OnPropertyChanged("GroupDisplayName");
 		OnPropertyChanged("SourceTypeText");
+		OnPropertyChanged(nameof(ShowStatusBadge));
+		OnPropertyChanged(nameof(ActiveStatusText));
 		OnPropertyChanged("SourceBadgeGlyph");
 		OnPropertyChanged("ShowSourceBadge");
 		OnPropertyChanged("TargetPath");
 		OnPropertyChanged("WorkingDirectoryDisplay");
 		OnPropertyChanged("ArgumentsDisplay");
-		OnPropertyChanged("TrackProcessText");
+		OnPropertyChanged(nameof(IsFolder));
+		OnPropertyChanged(nameof(ShowWorkingDirectory));
+		OnPropertyChanged(nameof(ShowArguments));
+		RefreshActionPreferences();
 		OnPropertyChanged("IsPinned");
 		OnPropertyChanged("LastLaunchTime");
 		OnPropertyChanged("LastLaunchTicks");
@@ -411,16 +479,23 @@ public sealed class AppItemViewModel : ViewModelBase
 		NotifyCommandStateChanged();
 	}
 
-	private async void OnLaunchRequested()
+	private void OnLaunchRequested()
 	{
-		if (IsActionRunning)
+		Launch(null);
+	}
+
+	internal void Launch(string? arguments)
+	{
+		if (!CanLaunch())
 		{
 			return;
 		}
 		IsActionRunning = true;
 		try
 		{
-			LaunchResult result = _launchService.Launch(_model.Id);
+			LaunchResult result = arguments == null
+				? _launchService.Launch(_model.Id)
+				: _launchService.LaunchWithArgs(_model.Id, arguments);
 			if (result.Success)
 			{
 				_lastLaunchTime = _model.LastLaunchTime;
@@ -494,7 +569,7 @@ public sealed class AppItemViewModel : ViewModelBase
 
 	private bool CanLaunch()
 	{
-		return CanInteract();
+		return CanInteract() && !IsLaunching;
 	}
 
 	private bool CanClose()

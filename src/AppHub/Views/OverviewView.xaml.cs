@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using AppHub.Infrastructure;
 using AppHub.Models;
@@ -20,9 +21,13 @@ namespace AppHub.Views;
 
 public partial class OverviewView : UserControl
 {
-	private const double InspectorExpandedWidth = 288;
-
-	private const double InspectorGapWidth = 14;
+	private readonly DropShadowEffect _inspectorShadow = new DropShadowEffect
+	{
+		BlurRadius = 18,
+		ShadowDepth = 4,
+		Direction = 180,
+		Opacity = 0.18
+	};
 
 	private Point _dragStartPoint;
 
@@ -32,11 +37,11 @@ public partial class OverviewView : UserControl
 
 	private ListBoxItem? _dragOverItem;
 
-	private string _dragOverPosition = string.Empty;
+	private bool _groupRefreshPending;
 
-	private bool _isLoaded;
+	private bool _isInspectorOverlay;
 
-	private OverviewViewModel ViewModel => (OverviewViewModel)base.DataContext;
+	internal OverviewViewModel ViewModel => (OverviewViewModel)DataContext;
 
 	public OverviewView()
 	{
@@ -46,6 +51,7 @@ public partial class OverviewView : UserControl
 			vm.EditRequested += OnEditRequested;
 			vm.RemoveRequested += OnRemoveRequested;
 			vm.PropertyChanged += OnViewModelPropertyChanged;
+			vm.GroupOptions.CollectionChanged += OnGroupsChanged;
 		}
 	}
 
@@ -58,9 +64,10 @@ public partial class OverviewView : UserControl
 
 	private void OnLoaded(object sender, RoutedEventArgs e)
 	{
+		Window.GetWindow(this).PreviewMouseDown += OnWindowPreviewMouseDown;
 		ViewModel.SyncPreferencesFromSettings();
-		SetInspectorVisible(ViewModel.ShowInspector, animate: false);
-		_isLoaded = true;
+		RebuildGroups();
+		UpdateInspector();
 		AppServices.StatusScheduler.RequestImmediateRefresh();
 		ViewModel.RefreshSummary();
 		Dispatcher.BeginInvoke(new Action(delegate
@@ -72,82 +79,205 @@ public partial class OverviewView : UserControl
 
 	private void OnUnloaded(object sender, RoutedEventArgs e)
 	{
-		_isLoaded = false;
+		if (Application.Current.MainWindow is { } window)
+		{
+			window.PreviewMouseDown -= OnWindowPreviewMouseDown;
+		}
+		DropHint.Visibility = Visibility.Collapsed;
 	}
 
 	private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
-		if (e.PropertyName == nameof(OverviewViewModel.ShowInspector))
+		switch (e.PropertyName)
 		{
-			SetInspectorVisible(ViewModel.ShowInspector, _isLoaded);
-		}
-	}
-
-	private void SetInspectorVisible(bool visible, bool animate)
-	{
-		if (visible)
-		{
-			InspectorPanel.Visibility = Visibility.Visible;
-			InspectorGap.Visibility = Visibility.Visible;
-		}
-		AnimateWidth(InspectorPanel, visible ? InspectorExpandedWidth : 0, animate);
-		AnimateWidth(InspectorGap, visible ? InspectorGapWidth : 0, animate);
-		AnimateOpacity(InspectorPanel, visible ? 1 : 0, animate);
-		if (!visible && animate)
-		{
-			DispatcherTimer timer = new DispatcherTimer
+		case nameof(OverviewViewModel.ShowInspector):
+			UpdateInspector();
+			break;
+		case nameof(OverviewViewModel.SelectedGroup):
+			LayoutGroups();
+			break;
+		case nameof(OverviewViewModel.IsGridView):
+			Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
 			{
-				Interval = TimeSpan.FromMilliseconds(180)
-			};
-			timer.Tick += delegate
-			{
-				timer.Stop();
-				if (!ViewModel.ShowInspector)
+				if (ViewModel.SelectedApp is { } selected)
 				{
-					InspectorPanel.Visibility = Visibility.Collapsed;
-					InspectorGap.Visibility = Visibility.Collapsed;
+					AppsList.ScrollIntoView(selected);
 				}
-			};
-			timer.Start();
-		}
-		else if (!visible)
-		{
-			InspectorPanel.Visibility = Visibility.Collapsed;
-			InspectorGap.Visibility = Visibility.Collapsed;
+			}));
+			break;
 		}
 	}
 
-	private static void AnimateWidth(FrameworkElement element, double target, bool animate)
+	private void OnSelectView(object sender, RoutedEventArgs e)
 	{
-		if (!animate)
+		if (sender is Button { Tag: false })
 		{
-			element.BeginAnimation(WidthProperty, null);
-			element.Width = target;
-			return;
+			ViewModel.ToggleViewModeCommand.Execute(null);
 		}
-		element.BeginAnimation(WidthProperty, CreateAnimation(target, 180));
 	}
 
-	private static void AnimateOpacity(UIElement element, double target, bool animate)
+	private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e)
 	{
-		if (!animate)
-		{
-			element.BeginAnimation(OpacityProperty, null);
-			element.Opacity = target;
-			return;
-		}
-		element.BeginAnimation(OpacityProperty, CreateAnimation(target, 140));
+		Visibility labels = e.NewSize.Width < 900 ? Visibility.Collapsed : Visibility.Visible;
+		ListLabel.Visibility = labels;
+		GridLabel.Visibility = labels;
 	}
 
-	private static DoubleAnimation CreateAnimation(double target, int milliseconds)
+	private void OnGroupsChanged(object? sender, NotifyCollectionChangedEventArgs e)
 	{
-		return new DoubleAnimation(target, TimeSpan.FromMilliseconds(milliseconds))
+		if (!_groupRefreshPending)
 		{
-			EasingFunction = new CubicEase
+			_groupRefreshPending = true;
+			Dispatcher.BeginInvoke(DispatcherPriority.DataBind, new Action(RebuildGroups));
+		}
+	}
+
+	private void RebuildGroups()
+	{
+		_groupRefreshPending = false;
+		GroupChoices.Children.Clear();
+		foreach (string group in ViewModel.GroupOptions)
+		{
+			RadioButton choice = new RadioButton
 			{
-				EasingMode = EasingMode.EaseOut
+				Style = (Style)FindResource("GroupChoice"),
+				Content = new TextBlock { Text = group, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 130 },
+				ToolTip = group,
+				Tag = group
+			};
+			choice.Click += OnSelectGroup;
+			GroupChoices.Children.Add(choice);
+		}
+		LayoutGroups();
+	}
+
+	private void OnSelectGroup(object sender, RoutedEventArgs e)
+	{
+		ViewModel.SelectedGroup = (string)((FrameworkElement)sender).Tag;
+	}
+
+	private void OnGroupHostSizeChanged(object sender, SizeChangedEventArgs e)
+	{
+		LayoutGroups();
+	}
+
+	private void LayoutGroups()
+	{
+		double available = GroupHost.ActualWidth;
+		double total = 0;
+		double selectedWidth = 0;
+		foreach (RadioButton choice in GroupChoices.Children)
+		{
+			choice.Visibility = Visibility.Visible;
+			choice.IsChecked = (string)choice.Tag == ViewModel.SelectedGroup;
+			choice.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+			total += choice.DesiredSize.Width;
+			if (choice.IsChecked == true)
+			{
+				selectedWidth = choice.DesiredSize.Width;
 			}
-		};
+		}
+		bool overflow = total > available;
+		MoreGroups.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+		if (!overflow)
+		{
+			return;
+		}
+		available -= MoreGroups.Width + selectedWidth;
+		foreach (RadioButton choice in GroupChoices.Children)
+		{
+			if (choice.IsChecked == true)
+			{
+				continue;
+			}
+			if (choice.DesiredSize.Width <= available)
+			{
+				available -= choice.DesiredSize.Width;
+			}
+			else
+			{
+				choice.Visibility = Visibility.Collapsed;
+			}
+		}
+	}
+
+	private void OnMoreGroupsClick(object sender, RoutedEventArgs e)
+	{
+		ContextMenu menu = MoreGroups.ContextMenu;
+		menu.Items.Clear();
+		foreach (RadioButton choice in GroupChoices.Children)
+		{
+			if (choice.Visibility == Visibility.Collapsed)
+			{
+				MenuItem item = new MenuItem { Header = choice.Tag, Tag = choice.Tag };
+				item.Click += OnSelectGroup;
+				menu.Items.Add(item);
+			}
+		}
+		menu.PlacementTarget = MoreGroups;
+		menu.IsOpen = true;
+	}
+
+	private void OnContentSizeChanged(object sender, SizeChangedEventArgs e)
+	{
+		UpdateInspector();
+	}
+
+	private void UpdateInspector()
+	{
+		bool visible = ViewModel.ShowInspector;
+		const double dockWidth = 320;
+		double dockedWidth = ContentArea.ActualWidth - dockWidth;
+		_isInspectorOverlay = visible && dockedWidth < 560;
+		bool docked = visible && !_isInspectorOverlay;
+		InspectorPanel.Width = _isInspectorOverlay ? 340 : dockWidth;
+		CatalogArea.Margin = new Thickness(0, 0, docked ? dockWidth : 0, 0);
+		InspectorPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+		InspectorScrim.Visibility = _isInspectorOverlay ? Visibility.Visible : Visibility.Collapsed;
+		InspectorPanel.Effect = _isInspectorOverlay ? _inspectorShadow : null;
+
+		bool narrow = (docked ? dockedWidth : ContentArea.ActualWidth) < 700;
+		AppsList.Tag = narrow ? "Narrow" : null;
+		StatusColumn.Width = new GridLength(narrow ? 32 : 84);
+		TimeColumn.Width = new GridLength(narrow ? 76 : 100);
+	}
+
+	private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+	{
+		if (_isInspectorOverlay && !InspectorPanel.IsMouseOver && !InspectorToggle.IsMouseOver)
+		{
+			e.Handled = InspectorScrim.IsMouseOver;
+			ViewModel.IsInspectorOpen = false;
+		}
+	}
+
+	private void OnCopyField(object sender, RoutedEventArgs e)
+	{
+		if (sender is Button { Tag: string value } && value.Length != 0)
+		{
+			try
+			{
+				Clipboard.SetText(value);
+				ToastService.ShowSuccess("已复制");
+			}
+			catch (System.Runtime.InteropServices.ExternalException)
+			{
+				ToastService.ShowWarning("剪贴板正被占用，请重试。");
+			}
+		}
+	}
+
+	private void OnLaunchWithArgs(object sender, RoutedEventArgs e)
+	{
+		if (ViewModel.SelectedApp is not { IsFolder: false } app || !app.LaunchCommand.CanExecute(null))
+		{
+			return;
+		}
+		var dialog = new LaunchArgumentsDialog(app.DisplayName, app.Model.Arguments) { Owner = Window.GetWindow(this) };
+		if (dialog.ShowDialog() == true)
+		{
+			app.Launch(dialog.Arguments);
+		}
 	}
 
 	private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -182,6 +312,12 @@ public partial class OverviewView : UserControl
 
 		if (modifiers == ModifierKeys.None && e.Key == Key.Escape)
 		{
+			if (_isInspectorOverlay)
+			{
+				ViewModel.IsInspectorOpen = false;
+				e.Handled = true;
+				return;
+			}
 			if (!string.IsNullOrEmpty(ViewModel.SearchQuery))
 			{
 				ViewModel.SearchQuery = string.Empty;
@@ -306,7 +442,7 @@ public partial class OverviewView : UserControl
 		}
 	}
 
-	private void OnAddMenuClick(object sender, RoutedEventArgs e)
+	private void OnOpenMenu(object sender, RoutedEventArgs e)
 	{
 		if (sender is Button button && button.ContextMenu != null)
 		{
@@ -357,9 +493,14 @@ public partial class OverviewView : UserControl
 
 	private void OnEditRequested(AppItemViewModel vm)
 	{
+		EditApp(Window.GetWindow(this), vm);
+	}
+
+	internal static void EditApp(Window owner, AppItemViewModel vm)
+	{
 		EditAppDialog editDialog = new EditAppDialog(vm.Model, AppServices.Catalog.GetGroupNames(), isAddingNew: false)
 		{
-			Owner = Window.GetWindow(this)
+			Owner = owner
 		};
 		if (editDialog.ShowDialog() == true)
 		{
@@ -402,8 +543,8 @@ public partial class OverviewView : UserControl
 		_dragStartPoint = e.GetPosition(this);
 		ListBox listBox = (ListBox)sender;
 		Point point = e.GetPosition(listBox);
-		_dragItem = GetItemFromPoint(listBox, point);
 		_dragSourceItem = GetItemContainerFromPoint(listBox, point);
+		_dragItem = _dragSourceItem?.DataContext as AppItemViewModel;
 		if (_dragItem != null)
 		{
 			ViewModel.SelectedApp = _dragItem;
@@ -425,114 +566,106 @@ public partial class OverviewView : UserControl
 		if (e.LeftButton == MouseButtonState.Pressed && _dragItem != null && ViewModel.CanReorder)
 		{
 			Point position = e.GetPosition(this);
-			if (!(Math.Abs(position.X - _dragStartPoint.X) < SystemParameters.MinimumHorizontalDragDistance) || !(Math.Abs(position.Y - _dragStartPoint.Y) < SystemParameters.MinimumVerticalDragDistance))
+			if (Math.Abs(position.X - _dragStartPoint.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+				Math.Abs(position.Y - _dragStartPoint.Y) >= SystemParameters.MinimumVerticalDragDistance)
 			{
 				if (_dragSourceItem != null)
 				{
 					_dragSourceItem.Tag = "Dragging";
 				}
 				DataObject data = new DataObject(typeof(AppItemViewModel), _dragItem);
-				DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Move);
-				ClearDragVisualState();
+				try
+				{
+					DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Move);
+				}
+				finally
+				{
+					ClearDragVisualState();
+				}
 			}
 		}
 	}
 
-	private void OnDrop(object sender, DragEventArgs e)
+	private void OnExternalDrag(object sender, DragEventArgs e)
 	{
-		if (TryHandleExternalDrop(e))
+		if (!e.Data.GetDataPresent(DataFormats.FileDrop))
 		{
-			ClearDragVisualState();
 			return;
 		}
-		if (sender is not ListBox listBox)
+		if (DropHint.Visibility != Visibility.Visible &&
+			e.Data.GetData(DataFormats.FileDrop) is string[] paths &&
+			AppServices.Catalog.GetSupportedInputPaths(paths).Count > 0)
 		{
-			ClearDragVisualState();
-			return;
+			DropHint.Visibility = Visibility.Visible;
 		}
-		AppItemViewModel? target = GetItemFromPoint(listBox, e.GetPosition(listBox));
-		CommitDrop(target, e);
+		e.Effects = DropHint.Visibility == Visibility.Visible ? DragDropEffects.Copy : DragDropEffects.None;
+		e.Handled = true;
 	}
 
-	private void OnListDragEnter(object sender, DragEventArgs e)
+	private void OnExternalLeave(object sender, DragEventArgs e)
 	{
-		HandleListDragHint(e);
+		DropHint.Visibility = Visibility.Collapsed;
+		ClearInsertIndicator();
+	}
+
+	private void OnExternalDrop(object sender, DragEventArgs e)
+	{
+		DropHint.Visibility = Visibility.Collapsed;
+		if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+		{
+			e.Handled = true;
+			e.Effects = AddItemsWithEdit(paths) ? DragDropEffects.Copy : DragDropEffects.None;
+		}
 	}
 
 	private void OnListDragOver(object sender, DragEventArgs e)
 	{
-		HandleListDragHint(e);
-	}
-
-	private void OnItemDragEnter(object sender, DragEventArgs e)
-	{
-		AppItemViewModel? dragItem = ResolveDragItem(e);
-		if (ViewModel.CanReorder && dragItem != null && sender is ListBoxItem item && item.DataContext != dragItem)
-		{
-			UpdateInsertIndicator(item, dragItem, e);
-			e.Handled = true;
-		}
-	}
-
-	private void OnItemDragOver(object sender, DragEventArgs e)
-	{
-		if (HasExternalFileDrop(e))
-		{
-			e.Effects = DragDropEffects.Copy;
-			e.Handled = true;
-			return;
-		}
-		AppItemViewModel? dragItem = ResolveDragItem(e);
-		if (ViewModel.CanReorder && dragItem != null && sender is ListBoxItem item && item.DataContext != dragItem)
-		{
-			UpdateInsertIndicator(item, dragItem, e);
-			e.Effects = DragDropEffects.Move;
-			e.Handled = true;
-		}
-	}
-
-	private void OnItemDragLeave(object sender, DragEventArgs e)
-	{
-		if (sender is ListBoxItem item && item == _dragOverItem)
-		{
-			item.Tag = string.Empty;
-			_dragOverItem = null;
-			_dragOverPosition = string.Empty;
-		}
-	}
-
-	private void OnItemDrop(object sender, DragEventArgs e)
-	{
-		if (TryHandleExternalDrop(e))
-		{
-			ClearDragVisualState();
-			return;
-		}
-		if (sender is not ListBoxItem item)
+		if (_dragItem == null || !ViewModel.CanReorder)
 		{
 			return;
 		}
-		if (FindParentListBox(item) == null)
+		ListBoxItem? target = GetItemContainerFromPoint(AppsList, e.GetPosition(AppsList));
+		if (_dragOverItem != null && target != _dragOverItem)
 		{
-			ClearDragVisualState();
+			ClearInsertIndicator();
+		}
+		if (target != null && target != _dragSourceItem)
+		{
+			_dragOverItem = target;
+			bool after = IsAfterItem(target, e);
+			if (ViewModel.IsGridView)
+			{
+				target.Tag = after ? "Right" : "Left";
+			}
+			else
+			{
+				target.Tag = after ? "Bottom" : "Top";
+			}
+		}
+		e.Effects = DragDropEffects.Move;
+		e.Handled = true;
+	}
+
+	private bool IsAfterItem(ListBoxItem item, DragEventArgs e)
+	{
+		Point point = e.GetPosition(item);
+		return ViewModel.IsGridView ? point.X > item.ActualWidth / 2 : point.Y > item.ActualHeight / 2;
+	}
+
+	private void OnDrop(object sender, DragEventArgs e)
+	{
+		if (_dragItem == null || !ViewModel.CanReorder)
+		{
 			return;
 		}
-		CommitDrop(item.DataContext as AppItemViewModel, e);
+		ListBoxItem? target = GetItemContainerFromPoint(AppsList, e.GetPosition(AppsList));
+		bool after = target != null && IsAfterItem(target, e);
+		e.Handled = ViewModel.TryReorderApp(_dragItem, target?.DataContext as AppItemViewModel, after);
 	}
 
 	private static AppItemViewModel? GetItemFromPoint(ListBox listBox, Point point)
 	{
-		IInputElement inputElement = listBox.InputHitTest(point);
-		DependencyObject? element = inputElement as DependencyObject;
-		while (element != null && element is not ListBoxItem)
-		{
-			element = VisualTreeHelper.GetParent(element);
-		}
-		if (element is ListBoxItem item)
-		{
-			return item.DataContext as AppItemViewModel;
-		}
-		return null;
+		return GetItemContainerFromPoint(listBox, point)?.DataContext as AppItemViewModel;
 	}
 
 	private static ListBoxItem? GetItemContainerFromPoint(ListBox listBox, Point point)
@@ -553,84 +686,17 @@ public partial class OverviewView : UserControl
 			_dragSourceItem.Tag = string.Empty;
 			_dragSourceItem = null;
 		}
+		ClearInsertIndicator();
+		_dragItem = null;
+	}
+
+	private void ClearInsertIndicator()
+	{
 		if (_dragOverItem != null)
 		{
 			_dragOverItem.Tag = string.Empty;
 			_dragOverItem = null;
 		}
-		_dragOverPosition = string.Empty;
-		_dragItem = null;
-	}
-
-	private void SetDragOverItem(ListBoxItem item, AppItemViewModel dragItem, string position)
-	{
-		if (item.DataContext != dragItem)
-		{
-			if (_dragOverItem != null && _dragOverItem != item)
-			{
-				_dragOverItem.Tag = string.Empty;
-			}
-			_dragOverItem = item;
-			if (!string.Equals(_dragOverItem.Tag as string, position, StringComparison.Ordinal))
-			{
-				_dragOverItem.Tag = position;
-			}
-			_dragOverPosition = position;
-		}
-	}
-
-	private AppItemViewModel? ResolveDragItem(DragEventArgs e)
-	{
-		object data = e.Data.GetData(typeof(AppItemViewModel));
-		if (data is AppItemViewModel app)
-		{
-			return app;
-		}
-		return _dragItem;
-	}
-
-	private static bool HasExternalFileDrop(DragEventArgs e)
-	{
-		if (e.Data.GetDataPresent(typeof(AppItemViewModel)))
-		{
-			return false;
-		}
-		return e.Data.GetDataPresent(DataFormats.FileDrop);
-	}
-
-	private void HandleListDragHint(DragEventArgs e)
-	{
-		if (HasExternalFileDrop(e))
-		{
-			e.Effects = DragDropEffects.Copy;
-			e.Handled = true;
-			return;
-		}
-		if (ResolveDragItem(e) != null && ViewModel.CanReorder)
-		{
-			e.Effects = DragDropEffects.Move;
-			e.Handled = true;
-			return;
-		}
-		e.Effects = DragDropEffects.None;
-	}
-
-	private bool TryHandleExternalDrop(DragEventArgs e)
-	{
-		if (!HasExternalFileDrop(e))
-		{
-			return false;
-		}
-		if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths || paths.Length == 0)
-		{
-			e.Effects = DragDropEffects.None;
-			e.Handled = true;
-			return true;
-		}
-		bool added = AddItemsWithEdit(paths);
-		e.Effects = added ? DragDropEffects.Copy : DragDropEffects.None;
-		e.Handled = true;
-		return true;
 	}
 
 	private bool AddItemsWithEdit(IEnumerable<string> rawPaths)
@@ -713,38 +779,41 @@ public partial class OverviewView : UserControl
 			AppServices.StatusScheduler.RequestImmediateRefresh();
 		}
 	}
+}
 
-	private void CommitDrop(AppItemViewModel? target, DragEventArgs e)
+// The ListBox reserves the scrollbar gutter even when the last row fits.
+public sealed class AppGridPanel : Panel
+{
+	private const double Gap = 12;
+	private const double RowHeight = 138 + Gap;
+	private const double MinimumCellWidth = 160 + Gap;
+	private const double MaximumCellWidth = 210 + Gap;
+
+	private static (int Columns, double CellWidth) GetLayout(double width)
 	{
-		AppItemViewModel? dragItem = ResolveDragItem(e);
-		if (dragItem == null)
-		{
-			ClearDragVisualState();
-			return;
-		}
-		bool insertAfter = string.Equals(_dragOverPosition, "Bottom", StringComparison.Ordinal);
-		bool handled = ViewModel.TryReorderApp(dragItem, target, insertAfter);
-		ClearDragVisualState();
-		if (handled)
-		{
-			e.Handled = true;
-		}
+		int columns = Math.Max(1, (int)Math.Floor(width / MinimumCellWidth));
+		return (columns, Math.Min(width / columns, MaximumCellWidth));
 	}
 
-	private static ListBox? FindParentListBox(DependencyObject child)
+	protected override Size MeasureOverride(Size availableSize)
 	{
-		DependencyObject? current = child;
-		while (current != null && current is not ListBox)
+		var (columns, width) = GetLayout(availableSize.Width);
+		foreach (UIElement item in InternalChildren)
 		{
-			current = VisualTreeHelper.GetParent(current);
+			item.Measure(new Size(width, RowHeight));
 		}
-		return current as ListBox;
+		int rows = (InternalChildren.Count + columns - 1) / columns;
+		return new Size(columns * width, rows * RowHeight);
 	}
 
-	private void UpdateInsertIndicator(ListBoxItem item, AppItemViewModel dragItem, DragEventArgs e)
+	protected override Size ArrangeOverride(Size finalSize)
 	{
-		Point position = e.GetPosition(item);
-		bool isTop = position.Y <= item.ActualHeight / 2.0;
-		SetDragOverItem(item, dragItem, isTop ? "Top" : "Bottom");
+		var (columns, width) = GetLayout(finalSize.Width);
+		double offset = (finalSize.Width - columns * width) / 2;
+		for (int i = 0; i < InternalChildren.Count; i++)
+		{
+			InternalChildren[i].Arrange(new Rect(offset + i % columns * width, i / columns * RowHeight, width, RowHeight));
+		}
+		return finalSize;
 	}
 }

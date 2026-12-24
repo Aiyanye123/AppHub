@@ -36,7 +36,7 @@ public sealed class LaunchService
 				ErrorMessage = "\u5e94\u7528\u4e0d\u5b58\u5728\u3002"
 			};
 		}
-		return LaunchInternal(app, app.Arguments);
+		return LaunchInternal(app, app.Arguments, AppServices.Config.Settings.LaunchBehavior == LaunchBehavior.FocusExisting);
 	}
 
 	public LaunchResult LaunchWithArgs(Guid appId, string args)
@@ -50,7 +50,7 @@ public sealed class LaunchService
 				ErrorMessage = "\u5e94\u7528\u4e0d\u5b58\u5728\u3002"
 			};
 		}
-		return LaunchInternal(app, args);
+		return LaunchInternal(app, args, focusExisting: false);
 	}
 
 	public Task OpenFileLocationAsync(Guid appId)
@@ -150,9 +150,9 @@ public sealed class LaunchService
 		};
 	}
 
-	private LaunchResult LaunchInternal(ApplicationItem app, string args)
+	private LaunchResult LaunchInternal(ApplicationItem app, string args, bool focusExisting)
 	{
-		if (AppServices.Config.Settings.LaunchBehavior == LaunchBehavior.FocusExisting)
+		if (focusExisting)
 		{
 			ProcessStatus existingStatus = _processControl.GetRunningStatus(app.Id);
 			if (existingStatus.IsRunning)

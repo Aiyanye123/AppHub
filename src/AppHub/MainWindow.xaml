@@ -38,23 +38,23 @@
               ClipToBounds="True"
               Panel.ZIndex="2">
         <DockPanel>
-          <StackPanel x:Name="BrandContainer" DockPanel.Dock="Top" Margin="18,22,18,24">
-            <StackPanel x:Name="BrandRow" Orientation="Horizontal" HorizontalAlignment="Left">
-              <Border x:Name="BrandIconFrame"
-                      Width="42"
-                      Height="42"
-                      CornerRadius="11"
-                      Background="{DynamicResource HoverBgBrush}"
-                      BorderBrush="{DynamicResource BorderBrush}"
-                      BorderThickness="1">
-                <Image Width="30" Height="30" Stretch="Uniform" Source="pack://application:,,,/Assets/Icons/AppHub.ico" />
-              </Border>
-              <StackPanel x:Name="BrandCopy" Margin="12,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="AppHub" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
-                <TextBlock Text="应用总览启动器" FontSize="11.5" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,2,0,0" />
-              </StackPanel>
+          <Grid DockPanel.Dock="Top" Margin="17,22,0,24" Height="42">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="42" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border x:Name="BrandIconFrame"
+                    CornerRadius="11"
+                    Background="{DynamicResource HoverBgBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1">
+              <Image Width="30" Height="30" Stretch="Uniform" Source="pack://application:,,,/Assets/Icons/AppHub.ico" />
+            </Border>
+            <StackPanel x:Name="BrandCopy" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" ClipToBounds="True">
+              <TextBlock Text="AppHub" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" />
+              <TextBlock Text="应用总览启动器" FontSize="11.5" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,2,0,0" />
             </StackPanel>
-          </StackPanel>
+          </Grid>
 
           <StackPanel x:Name="SidebarFooter" DockPanel.Dock="Bottom" Margin="14,0,14,18">
             <Button x:Name="ThemeToggleButton"
@@ -89,7 +89,7 @@
                       TabStripPlacement="Left"
                       Margin="10,0,10,16"
                       Style="{StaticResource NavigationTabControl}">
-            <TabItem>
+            <TabItem ToolTip="应用总览" AutomationProperties.Name="应用总览">
               <TabItem.Header>
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="&#xE8A9;" Style="{StaticResource SidebarGlyph}" />
@@ -98,7 +98,7 @@
               </TabItem.Header>
               <views:OverviewView x:Name="OverviewPageView" />
             </TabItem>
-            <TabItem>
+            <TabItem ToolTip="设置" AutomationProperties.Name="设置">
               <TabItem.Header>
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="&#xE713;" Style="{StaticResource SidebarGlyph}" />

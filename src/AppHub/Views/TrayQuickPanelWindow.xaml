@@ -1,0 +1,239 @@
+<Window x:Class="AppHub.Views.TrayQuickPanelWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AppHub 快捷启动" Width="376" SizeToContent="Height" WindowStartupLocation="Manual"
+        ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize" WindowStyle="None"
+        AllowsTransparency="True" Background="Transparent" UseLayoutRounding="True"
+        PreviewKeyDown="OnPreviewKeyDown" Deactivated="OnDeactivated" SizeChanged="OnPanelSizeChanged">
+  <Window.Resources>
+    <Style x:Key="HeaderAction" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+    </Style>
+    <Style x:Key="Section" TargetType="Button" BasedOn="{StaticResource SegmentButton}">
+      <Setter Property="Padding" Value="5,0" />
+      <EventSetter Event="Click" Handler="OnSectionClick" />
+    </Style>
+    <Style x:Key="GroupOption" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Chip" Background="Transparent" CornerRadius="6" Padding="9,5" Margin="0,0,3,0">
+              <TextBlock Text="{Binding}" MaxWidth="144" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" FontSize="12" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource HoverBgBrush}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource SelectedBgBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <ContextMenu x:Key="EntryMenu" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                 Opened="OnMenuOpened" Closed="OnMenuClosed">
+      <MenuItem Click="OnLaunch">
+        <MenuItem.Style>
+          <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+            <Setter Property="Header" Value="启动" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsRunning}" Value="True"><Setter Property="Header" Value="切换到窗口" /></DataTrigger>
+              <DataTrigger Binding="{Binding IsFolder}" Value="True"><Setter Property="Header" Value="打开文件夹" /></DataTrigger>
+              <DataTrigger Binding="{Binding IsLaunching}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </MenuItem.Style>
+      </MenuItem>
+      <MenuItem Header="使用参数启动" InputGestureText="Shift+Enter" Click="OnLaunchWithArgs">
+        <MenuItem.Style>
+          <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsFolder}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+              <DataTrigger Binding="{Binding IsLaunching}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </MenuItem.Style>
+      </MenuItem>
+      <MenuItem Header="关闭" IsEnabled="{Binding IsRunning}" Click="OnCloseApp" />
+      <MenuItem Header="强制结束" Style="{StaticResource DangerMenuItem}" IsEnabled="{Binding CanForceClose}" Click="OnForceClose" />
+      <Separator />
+      <MenuItem Header="打开所在位置" Click="OnOpenLocation" />
+      <MenuItem Header="编辑" Click="OnEdit" />
+    </ContextMenu>
+    <Style x:Key="QuickEntry" TargetType="ListBoxItem">
+      <Setter Property="ContextMenu" Value="{StaticResource EntryMenu}" />
+      <EventSetter Event="ContextMenuOpening" Handler="OnMenuOpening" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
+      <EventSetter Event="MouseLeftButtonUp" Handler="OnEntryClick" />
+      <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnEntryRightClick" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Row" CornerRadius="8" Height="52" Padding="9,0" Background="Transparent">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="42" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Image Source="{Binding Icon}" Width="30" Height="30" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
+                  <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding TargetPath}"
+                             FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                  <DockPanel Margin="0,2,0,0" TextElement.FontSize="11.5" TextElement.Foreground="{DynamicResource SecondaryTextBrush}">
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding ShowStatusBadge, Converter={StaticResource BooleanToVisibilityConverter}}">
+                      <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{DynamicResource SuccessBrush}" Margin="0,0,5,0" />
+                      <TextBlock Text="{Binding ActiveStatusText}" />
+                      <TextBlock Text=" · " />
+                    </StackPanel>
+                    <TextBlock Text="{Binding GroupDisplayName}" TextTrimming="CharacterEllipsis" />
+                  </DockPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="2" x:Name="Actions" Orientation="Horizontal" Visibility="Collapsed">
+                  <Button Style="{StaticResource HeaderAction}" x:Name="Start" Click="OnLaunch" ToolTip="启动">
+                    <TextBlock x:Name="StartGlyph" Text="&#xE768;" Style="{StaticResource IconGlyph}" Foreground="{DynamicResource AccentBrush}" />
+                  </Button>
+                  <Button Style="{StaticResource HeaderAction}" Click="OnCloseApp" ToolTip="关闭"
+                          Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="&#xE71A;" Style="{StaticResource IconGlyph}" FontSize="12" Foreground="{DynamicResource DangerBrush}" />
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource HoverBgBrush}" />
+                <Setter TargetName="Actions" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource SelectedBgBrush}" />
+              </Trigger>
+              <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                <Setter TargetName="Start" Property="ToolTip" Value="切换到窗口" />
+                <Setter TargetName="StartGlyph" Property="Text" Value="&#xE8A7;" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IsLaunching}" Value="True">
+                <Setter TargetName="Start" Property="IsEnabled" Value="False" />
+                <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource WarningBrush}" />
+              </DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Border Style="{StaticResource MainPanel}" Background="{DynamicResource CardBgBrush}">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+      <StackPanel Margin="14,12,14,8">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource HeaderAction}" Click="OnOpenMain" ToolTip="打开主窗口" AutomationProperties.Name="打开主窗口">
+            <TextBlock Text="&#xE8A7;" Style="{StaticResource IconGlyph}" />
+          </Button>
+          <Button DockPanel.Dock="Right" Style="{StaticResource HeaderAction}" Click="OnSettings" ToolTip="设置" AutomationProperties.Name="设置">
+            <TextBlock Text="&#xE713;" Style="{StaticResource IconGlyph}" />
+          </Button>
+          <Button DockPanel.Dock="Right" Style="{StaticResource HeaderAction}" Click="OnRefresh" ToolTip="刷新 (F5)" AutomationProperties.Name="刷新">
+            <TextBlock Text="&#xE72C;" Style="{StaticResource IconGlyph}" />
+          </Button>
+          <StackPanel Orientation="Horizontal">
+            <Image Width="24" Height="24" Margin="0,0,8,0" Source="pack://application:,,,/Assets/Icons/AppHub.ico" />
+            <TextBlock Text="AppHub" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}" />
+            <TextBlock Margin="8,0,0,0" Text="{Binding RunningCount, StringFormat='· 运行中 {0}'}" FontSize="12"
+                       VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" />
+          </StackPanel>
+        </DockPanel>
+        <Grid Margin="0,10,0,10">
+          <TextBox x:Name="Search" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Padding="34,8,28,8"
+                   AutomationProperties.Name="搜索应用或分组" FontSize="13.5" />
+          <TextBlock Text="&#xE721;" Style="{StaticResource IconGlyph}" HorizontalAlignment="Left" Margin="11,0,0,0"
+                     IsHitTestVisible="False" Foreground="{DynamicResource SecondaryTextBrush}" />
+          <TextBlock Text="搜索应用或分组" FontSize="13" Margin="36,0,0,0" VerticalAlignment="Center"
+                     Foreground="{DynamicResource SecondaryTextBrush}" IsHitTestVisible="False">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Query}" Value=""><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <Button HorizontalAlignment="Right" Margin="0,0,5,0" ToolTip="清空搜索 (Esc)" Click="OnClearSearch" Width="24" Height="24">
+            <Button.Style>
+              <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Query}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Button.Style>
+            <TextBlock Text="&#xE711;" FontSize="11" Style="{StaticResource IconGlyph}" />
+          </Button>
+        </Grid>
+        <Border Padding="3" CornerRadius="10" Background="{DynamicResource SegmentTrackBrush}">
+          <UniformGrid Rows="1">
+            <Button x:Name="Frequent" Content="常用" Tag="{Binding IsFrequent}" Style="{StaticResource Section}"
+                    Visibility="{Binding ShowFrequent, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <Button x:Name="Running" ContentStringFormat="运行中 {0}" Content="{Binding RunningCount}" Tag="{Binding IsRunning}" Style="{StaticResource Section}" />
+            <Button Content="全部" Tag="{Binding IsAll}" Style="{StaticResource Section}" />
+          </UniformGrid>
+        </Border>
+        <ListBox ItemsSource="{Binding Groups}" SelectedItem="{Binding Group, Mode=TwoWay}" ItemContainerStyle="{StaticResource GroupOption}"
+                 Visibility="{Binding IsAll, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,8,0,0"
+                 Background="Transparent" BorderThickness="0" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+        </ListBox>
+      </StackPanel>
+
+      <Grid Grid.Row="1" Margin="10,0,10,8">
+        <ListBox x:Name="Entries" ItemsSource="{Binding Items}" ItemContainerStyle="{StaticResource QuickEntry}" IsSynchronizedWithCurrentItem="True"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 ScrollViewer.CanContentScroll="False" Background="Transparent" BorderThickness="0" MinHeight="52" />
+        <TextBlock Text="暂无匹配应用" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="13"
+                   Foreground="{DynamicResource SecondaryTextBrush}" IsHitTestVisible="False">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Setter Property="Visibility" Value="Collapsed" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Items.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </Grid>
+
+      <Border Grid.Row="2" Padding="12,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderBrush}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Content="退出" Click="OnExit" />
+          <Button DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Content="打开主窗口" Click="OnOpenMain" />
+          <Button HorizontalAlignment="Left" Content="全部关闭" Foreground="{DynamicResource DangerBrush}" Click="OnCloseAll">
+            <Button.Style>
+              <Style TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding RunningCount}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Button.Style>
+          </Button>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

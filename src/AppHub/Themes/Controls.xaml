@@ -159,6 +159,28 @@
 
   <Style x:Key="{x:Type system:Button}" TargetType="{x:Type system:Button}" BasedOn="{StaticResource PrimaryButton}" />
 
+  <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+  </Style>
+
+  <Style x:Key="SegmentButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+        <Setter Property="Background" Value="{DynamicResource CardBgBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- Chip / Segmented RadioButton Style -->
   <Style x:Key="FilterChipRadioButton" TargetType="{x:Type RadioButton}">
     <Setter Property="Background" Value="Transparent" />

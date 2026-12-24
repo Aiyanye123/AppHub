@@ -17,7 +17,6 @@ public partial class AppCard : UserControl
 		{
 			base.ContextMenu.PlacementTarget = button;
 			base.ContextMenu.Placement = PlacementMode.Bottom;
-			base.ContextMenu.DataContext = base.DataContext;
 			base.ContextMenu.IsOpen = true;
 			e.Handled = true;
 		}

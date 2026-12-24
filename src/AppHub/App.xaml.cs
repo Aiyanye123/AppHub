@@ -78,7 +78,7 @@ public partial class App : Application
 		window.Topmost = AppServices.Config.Settings.AlwaysOnTop;
 		ThemeService.ApplyTheme(AppServices.Config.Settings.IsDarkMode);
 		BackgroundEffectService.Apply(window, AppServices.Config.Settings);
-		_trayIconService = new TrayIconService(window);
+		_trayIconService = new TrayIconService(window, window.OverviewPageView.ViewModel);
 		_trayIconService.BackgroundModeChanged += OnBackgroundModeChanged;
 		TrayIconService = _trayIconService;
 		_jumpListService = new JumpListService(_trayIconService);

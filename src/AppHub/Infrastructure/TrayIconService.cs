@@ -16,6 +16,8 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using AppHub.Models;
 using AppHub.Services;
+using AppHub.ViewModels;
+using AppHub.Views;
 using AppHub.Views.Dialogs;
 using DrawingColor = System.Drawing.Color;
 using DrawingFontFamily = System.Drawing.FontFamily;
@@ -74,7 +76,12 @@ public sealed class TrayIconService : IDisposable
 	private readonly Dictionary<ToolStripMenuItem, ApplicationGroupMenu> _groupLaunchItems = new();
 	private readonly Dictionary<Guid, ToolStripMenuItem> _runningMenuItems = new();
 	private readonly Dictionary<Guid, ToolStripMenuItem> _frequentMenuItems = new();
+	private readonly Dictionary<ToolStripMenuItem, ToolStripMenuItem> _groupCloseItems = new();
+	private ToolStripMenuItem? _statusHeader;
+	private ToolStripMenuItem? _runningFilter;
 	private ToolStripMenuItem? _runningHeader;
+	private bool _runningOnly;
+	private TrayQuickPanelWindow? _quickPanel;
 	private ToolStripMenuItem? _closeAllItem;
 	private ToolStripSeparator? _runningSeparator;
 	private ToolStripMenuItem? _frequentHeader;
@@ -91,7 +98,8 @@ public sealed class TrayIconService : IDisposable
 
 	private IReadOnlyDictionary<Guid, ProcessStatus> _runningStatuses = new Dictionary<Guid, ProcessStatus>();
 
-	private readonly Window _window;
+	private readonly MainWindow _window;
+	private readonly OverviewViewModel _overview;
 
 	private readonly NotifyIcon _notifyIcon;
 
@@ -111,9 +119,10 @@ public sealed class TrayIconService : IDisposable
 
 	public event EventHandler<bool>? BackgroundModeChanged;
 
-	public TrayIconService(Window window)
+	public TrayIconService(MainWindow window, OverviewViewModel overview)
 	{
 		_window = window;
+		_overview = overview;
 		_menu = BuildMenu();
 		_baseTrayIcon = GetAppIcon();
 		_notifyIcon = new NotifyIcon
@@ -123,6 +132,7 @@ public sealed class TrayIconService : IDisposable
 			Visible = false,
 			ContextMenuStrip = _menu
 		};
+		_notifyIcon.MouseDown += OnNotifyIconMouseDown;
 		_notifyIcon.MouseClick += OnNotifyIconMouseClick;
 		AppServices.ProcessService.ProcessStatusesChanged += OnProcessStatusesChanged;
 		AppServices.Catalog.Changed += OnCatalogChanged;
@@ -149,13 +159,35 @@ public sealed class TrayIconService : IDisposable
 		};
 		contextMenuStrip.Opening += OnMenuOpening;
 		contextMenuStrip.Opened += OnMenuOpened;
+		contextMenuStrip.Closing += OnMenuClosing;
 		return contextMenuStrip;
+	}
+
+	private void OnMenuClosing(object? sender, ToolStripDropDownClosingEventArgs e)
+	{
+		if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked && _runningFilter?.Selected == true)
+		{
+			e.Cancel = true;
+		}
+	}
+
+	private void OnRunningFilterClick(object? sender, EventArgs e)
+	{
+		_runningOnly = !_runningOnly;
+		_window.Dispatcher.InvokeAsync(() =>
+		{
+			if (!_disposed && _menu.Visible)
+			{
+				RefreshMenu(_menu, keepBottomEdge: true);
+			}
+		});
 	}
 
 	private void OnMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
 	{
 		try
 		{
+			_quickPanel?.Hide();
 			RefreshMenu(_menu);
 			QueueIconWarmup();
 			e.Cancel = _menu.Items.Count == 0;
@@ -181,6 +213,7 @@ public sealed class TrayIconService : IDisposable
 		}
 		bool refreshMenu = _menu.Visible && HaveRunningStatusesChanged(e.Statuses);
 		_runningStatuses = e.Statuses;
+		_quickPanel?.RefreshIfVisible();
 		if (_launchingAppId.HasValue && IsAppRunning(_runningStatuses, _launchingAppId.Value))
 		{
 			_launchingAppId = null;
@@ -224,6 +257,10 @@ public sealed class TrayIconService : IDisposable
 			return;
 		}
 		QueueIconWarmup();
+		if (_quickPanel?.IsVisible == true)
+		{
+			_window.Dispatcher.InvokeAsync(_quickPanel.RefreshIfVisible);
+		}
 		if (_menu.Visible)
 		{
 			UpdateVisibleMenu();
@@ -232,9 +269,22 @@ public sealed class TrayIconService : IDisposable
 
 	private void OnTraySettingsChanged(object? sender, EventArgs e)
 	{
+		if (AppServices.Config.Settings.TrayLeftClickAction != TrayLeftClickAction.ShowQuickPanel)
+		{
+			_quickPanel?.Hide();
+		}
+		_quickPanel?.RefreshIfVisible();
 		if (!_disposed && _menu.Visible)
 		{
 			UpdateVisibleMenu();
+		}
+	}
+
+	internal void RefreshTheme()
+	{
+		if (!_disposed && _menu.Visible)
+		{
+			RefreshMenu(_menu, keepBottomEdge: true);
 		}
 	}
 
@@ -255,7 +305,18 @@ public sealed class TrayIconService : IDisposable
 		try
 		{
 			UpdateRunningSection(runningApps, palette, iconSize, dpiScale);
-			UpdateFrequentSection(GetFrequentApps(), palette, iconSize, dpiScale);
+			if (!_runningOnly)
+			{
+				UpdateFrequentSection(GetFrequentApps(), palette, iconSize, dpiScale);
+			}
+			if (_statusHeader != null)
+			{
+				_statusHeader.Text = $"AppHub · 运行中 {runningApps.Count}";
+			}
+			if (_closeAllItem != null)
+			{
+				_closeAllItem.Enabled = runningApps.Count > 0;
+			}
 			Dictionary<Guid, ApplicationItem> currentApps = apps.ToDictionary(app => app.Id);
 			foreach (KeyValuePair<ToolStripMenuItem, ApplicationItem> pair in _appMenuItems.ToArray())
 			{
@@ -309,10 +370,8 @@ public sealed class TrayIconService : IDisposable
 		if (apps.Count > 0 && _runningHeader == null)
 		{
 			_runningHeader = CreateSectionHeaderItem("运行中", dpiScale);
-			_closeAllItem = CreateCloseAllMenuItem(dpiScale);
 			_runningSeparator = new ToolStripSeparator();
-			_menu.Items.Insert(0, _runningHeader);
-			_menu.Items.Insert(1, _closeAllItem);
+			_menu.Items.Insert(1, _runningHeader);
 			_menu.Items.Insert(2, _runningSeparator);
 		}
 		foreach (ApplicationItem app in apps)
@@ -320,7 +379,7 @@ public sealed class TrayIconService : IDisposable
 			if (!_runningMenuItems.ContainsKey(app.Id))
 			{
 				ToolStripMenuItem item = CreateAppMenuItem(app, true, palette, iconSize, dpiScale);
-				_menu.Items.Insert(_menu.Items.IndexOf(_closeAllItem!), item);
+				_menu.Items.Insert(_menu.Items.IndexOf(_runningSeparator!), item);
 				_runningMenuItems.Add(app.Id, item);
 			}
 		}
@@ -328,10 +387,8 @@ public sealed class TrayIconService : IDisposable
 		if (_runningMenuItems.Count == 0 && _runningHeader != null)
 		{
 			_runningHeader.Dispose();
-			_closeAllItem?.Dispose();
 			_runningSeparator?.Dispose();
 			_runningHeader = null;
-			_closeAllItem = null;
 			_runningSeparator = null;
 		}
 	}
@@ -349,7 +406,7 @@ public sealed class TrayIconService : IDisposable
 		}
 		if (apps.Count > 0 && _frequentHeader == null)
 		{
-			int index = _runningSeparator == null ? 0 : _menu.Items.IndexOf(_runningSeparator) + 1;
+			int index = _runningSeparator == null ? 1 : _menu.Items.IndexOf(_runningSeparator) + 1;
 			_frequentHeader = CreateSectionHeaderItem("常用", dpiScale);
 			_frequentSeparator = new ToolStripSeparator();
 			_menu.Items.Insert(index, _frequentHeader);
@@ -451,6 +508,7 @@ public sealed class TrayIconService : IDisposable
 			menu.Items.Clear();
 			_appMenuItems.Clear();
 			_groupMenuItems.Clear();
+			_groupCloseItems.Clear();
 			_groupLaunchItems.Clear();
 			_runningMenuItems.Clear();
 			_frequentMenuItems.Clear();
@@ -468,6 +526,8 @@ public sealed class TrayIconService : IDisposable
 				apps.Where(app => IsAppRunning(runningStatuses, app.Id)),
 				AppGroupScope.AllGroups);
 
+			_statusHeader = CreateSectionHeaderItem($"AppHub · 运行中 {runningApps.Count}", dpiScale);
+			menu.Items.Add(_statusHeader);
 			if (runningApps.Count > 0)
 			{
 				_runningHeader = CreateSectionHeaderItem("运行中", dpiScale);
@@ -478,14 +538,12 @@ public sealed class TrayIconService : IDisposable
 					_runningMenuItems.Add(runningApp.Id, runningItem);
 					menu.Items.Add(runningItem);
 				}
-				_closeAllItem = CreateCloseAllMenuItem(dpiScale);
-				menu.Items.Add(_closeAllItem);
 				_runningSeparator = new ToolStripSeparator();
 				menu.Items.Add(_runningSeparator);
 			}
 
 			int frequentLimit = Math.Clamp(AppServices.Config.Settings.TrayFrequentCount, 0, 15);
-			if (frequentLimit > 0)
+			if (!_runningOnly && frequentLimit > 0)
 			{
 				IReadOnlyList<ApplicationItem> frequentApps = GetFrequentApps();
 				if (frequentApps.Count > 0)
@@ -503,12 +561,23 @@ public sealed class TrayIconService : IDisposable
 				}
 			}
 
-			AddAllApplicationsSection(menu, apps, runningStatuses, palette, iconSize, dpiScale);
-
-			menu.Items.Add(new ToolStripSeparator());
+			if (!_runningOnly)
+			{
+				AddGroups(menu, apps, palette, iconSize, dpiScale);
+				menu.Items.Add(new ToolStripSeparator());
+			}
+			_closeAllItem = CreateCloseAllMenuItem(dpiScale);
+			_closeAllItem.Enabled = runningApps.Count > 0;
+			menu.Items.Add(_closeAllItem);
+			_runningFilter = CreateMenuItem("仅显示运行中应用", dpiScale);
+			if (_runningOnly)
+			{
+				_runningFilter.Image = CreateGlyphIcon("\uE73E", iconSize, palette.Accent);
+				_menuScopedImages.Add(_runningFilter.Image);
+			}
+			_runningFilter.Click += OnRunningFilterClick;
+			menu.Items.Add(_runningFilter);
 			menu.Items.Add(CreateOpenMenuItem(palette, iconSize, dpiScale));
-			menu.Items.Add(CreateSettingsMenuItem(palette, iconSize, dpiScale));
-			menu.Items.Add(new ToolStripSeparator());
 			menu.Items.Add(CreateExitMenuItem(palette, iconSize, dpiScale));
 		}
 		catch (Exception ex)
@@ -571,46 +640,18 @@ public sealed class TrayIconService : IDisposable
 		return result;
 	}
 
-	private void AddAllApplicationsSection(
-		ContextMenuStrip menu,
-		IReadOnlyList<ApplicationItem> apps,
-		IReadOnlyDictionary<Guid, ProcessStatus> runningStatuses,
-		MenuPalette palette,
-		int iconSize,
-		float dpiScale)
+	private void AddGroups(ContextMenuStrip menu, IReadOnlyList<ApplicationItem> apps,
+		MenuPalette palette, int iconSize, float dpiScale)
 	{
 		if (apps.Count == 0)
 		{
-			ToolStripMenuItem emptyItem = CreateMenuItem("暂无应用", dpiScale);
-			emptyItem.Enabled = false;
-			menu.Items.Add(emptyItem);
+			menu.Items.Add(CreateSectionHeaderItem("暂无应用", dpiScale));
 			return;
 		}
-
-		ToolStripMenuItem allAppsItem = CreateMenuItem("全部应用", dpiScale);
-		allAppsItem.Image = CreateGlyphIcon("\uE8A9", iconSize, palette.Text);
-		AttachDropDownHighlightRefresh(allAppsItem, palette);
-
-		List<ApplicationGroupMenu> groups = BuildGroupMenus(apps);
-		if (groups.Count == 1)
+		foreach (ApplicationGroupMenu group in BuildGroupMenus(apps))
 		{
-			AddGroupLaunchItem(allAppsItem, groups[0], runningStatuses, dpiScale);
-			foreach (ApplicationItem app in groups[0].Apps)
-			{
-				allAppsItem.DropDownItems.Add(
-					CreateAppMenuItem(app, IsAppRunning(runningStatuses, app.Id), palette, iconSize, dpiScale));
-			}
+			menu.Items.Add(CreateGroupMenuItem(group, _runningStatuses, palette, iconSize, dpiScale));
 		}
-		else
-		{
-			foreach (ApplicationGroupMenu group in groups)
-			{
-				allAppsItem.DropDownItems.Add(
-					CreateGroupMenuItem(group, runningStatuses, palette, iconSize, dpiScale));
-			}
-		}
-
-		menu.Items.Add(allAppsItem);
 	}
 
 	private ToolStripMenuItem CreateGroupMenuItem(
@@ -632,8 +673,17 @@ public sealed class TrayIconService : IDisposable
 		AddGroupLaunchItem(groupItem, group, runningStatuses, dpiScale);
 		foreach (ApplicationItem app in group.Apps)
 		{
-			groupItem.DropDownItems.Add(
-				CreateAppMenuItem(app, IsAppRunning(runningStatuses, app.Id), palette, iconSize, dpiScale));
+			bool running = IsAppRunning(runningStatuses, app.Id);
+			ToolStripMenuItem entry = CreateAppMenuItem(app, running, palette, iconSize, dpiScale, inGroup: true);
+			groupItem.DropDownItems.Add(entry);
+			if (app.SourceType != SourceType.Folder)
+			{
+				ToolStripMenuItem close = CreateMenuItem($"关闭 · {ResolveTrayAppText(app)}", dpiScale);
+				close.Available = running;
+				close.Click += delegate { _ = ExecuteAppFromTrayAsync(app, TrayAppAction.Close); };
+				_groupCloseItems.Add(entry, close);
+				groupItem.DropDownItems.Add(close);
+			}
 		}
 		return groupItem;
 	}
@@ -664,23 +714,23 @@ public sealed class TrayIconService : IDisposable
 	{
 		ToolStripMenuItem item = CreateMenuItem("全部关闭", dpiScale);
 		item.Tag = TrayItemRole.Danger;
-		item.Click += delegate
-		{
-			_ = ExecuteOnUiThreadAsync(async () =>
-			{
-				if (_batchOperationPending)
-				{
-					return;
-				}
-				MessageBoxResult answer = System.Windows.MessageBox.Show(
-					"关闭所有运行中的应用？", "全部关闭", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-				if (answer == MessageBoxResult.Yes)
-				{
-					await ExecuteBatchAsync(AppServices.Catalog.GetAllApps(), close: true);
-				}
-			});
-		};
+		item.Click += delegate { _ = ConfirmCloseAllAsync(null); };
 		return item;
+	}
+
+	internal Task ConfirmCloseAllAsync(Window? owner)
+	{
+		if (_disposed || _batchOperationPending)
+		{
+			return Task.CompletedTask;
+		}
+		const string message = "关闭所有运行中的应用？";
+		MessageBoxResult answer = owner == null
+			? System.Windows.MessageBox.Show(message, "全部关闭", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+			: System.Windows.MessageBox.Show(owner, message, "全部关闭", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+		return answer == MessageBoxResult.Yes
+			? ExecuteBatchAsync(AppServices.Catalog.GetAllApps(), close: true)
+			: Task.CompletedTask;
 	}
 
 	private async Task ExecuteBatchAsync(IReadOnlyList<ApplicationItem> apps, bool close)
@@ -771,7 +821,8 @@ public sealed class TrayIconService : IDisposable
 		bool isRunning,
 		MenuPalette palette,
 		int iconSize,
-		float dpiScale)
+		float dpiScale,
+		bool inGroup = false)
 	{
 		ToolStripMenuItem item = CreateMenuItem(ResolveTrayAppText(app), dpiScale);
 		_appMenuItems[item] = app;
@@ -780,18 +831,25 @@ public sealed class TrayIconService : IDisposable
 		_menuScopedImages.Add(statusIcon);
 		item.ToolTipText = app.TargetPath;
 
-		AttachDropDownHighlightRefresh(item, palette);
-		UpdateAppActions(item, app, isRunning, palette, iconSize, dpiScale);
+		if (inGroup)
+		{
+			item.ShortcutKeyDisplayString = isRunning ? "切换" : string.Empty;
+		}
+		else
+		{
+			AttachDropDownHighlightRefresh(item, palette);
+			UpdateAppActions(item, app, isRunning, palette, iconSize, dpiScale);
+		}
 		item.Click += delegate
 		{
 			bool running = IsAppRunning(_runningStatuses, app.Id);
-			if (running)
+			bool withArgs = app.SourceType != SourceType.Folder && (Control.ModifierKeys & Keys.Shift) != 0;
+			if (running && !inGroup && !withArgs)
 			{
 				item.ShowDropDown();
 				return;
 			}
-			bool withArgs = (Control.ModifierKeys & Keys.Shift) != 0;
-			TrayAppAction action = TrayAppAction.Launch;
+			TrayAppAction action = running ? TrayAppAction.Activate : TrayAppAction.Launch;
 			if (withArgs)
 			{
 				action = TrayAppAction.LaunchWithArgs;
@@ -813,6 +871,16 @@ public sealed class TrayIconService : IDisposable
 	private void UpdateAppActions(ToolStripMenuItem item, ApplicationItem app, bool isRunning,
 		MenuPalette palette, int iconSize, float dpiScale)
 	{
+		if (item.OwnerItem != null)
+		{
+			item.ShortcutKeyDisplayString = isRunning ? "切换" : string.Empty;
+			if (_groupCloseItems.TryGetValue(item, out ToolStripMenuItem? close))
+			{
+				close.Available = isRunning;
+				close.Text = $"关闭 · {ResolveTrayAppText(app)}";
+			}
+			return;
+		}
 		item.ShortcutKeyDisplayString = isRunning ? "运行中" : string.Empty;
 		if (!isRunning)
 		{
@@ -866,7 +934,7 @@ public sealed class TrayIconService : IDisposable
 
 	private ToolStripMenuItem CreateOpenMenuItem(MenuPalette palette, int iconSize, float dpiScale)
 	{
-		ToolStripMenuItem item = CreateMenuItem("打开 AppHub", dpiScale);
+		ToolStripMenuItem item = CreateMenuItem("打开主窗口", dpiScale);
 		item.Font = MenuBoldFont;
 		item.Image = CreateGlyphIcon("\uE80F", iconSize, palette.Text);
 		item.Click += delegate
@@ -876,38 +944,24 @@ public sealed class TrayIconService : IDisposable
 		return item;
 	}
 
-	private ToolStripMenuItem CreateSettingsMenuItem(MenuPalette palette, int iconSize, float dpiScale)
-	{
-		ToolStripMenuItem item = CreateMenuItem("设置", dpiScale);
-		item.Image = CreateGlyphIcon("\uE713", iconSize, palette.Text);
-		item.Click += delegate
-		{
-			Restore();
-			if (_window is MainWindow mainWindow)
-			{
-				mainWindow.NavigateToSettings();
-			}
-		};
-		return item;
-	}
-
 	private ToolStripMenuItem CreateExitMenuItem(MenuPalette palette, int iconSize, float dpiScale)
 	{
 		ToolStripMenuItem item = CreateMenuItem("退出", dpiScale);
 		item.Image = CreateGlyphIcon("\uE7E8", iconSize, palette.Text);
-		item.Click += delegate
-		{
-			_notifyIcon.Visible = false;
-			if (_window is MainWindow mainWindow)
-			{
-				mainWindow.RequestClose();
-			}
-			else
-			{
-				_window.Close();
-			}
-		};
+		item.Click += delegate { ExitApp(); };
 		return item;
+	}
+
+	internal void ExitApp()
+	{
+		_notifyIcon.Visible = false;
+		_window.RequestClose();
+	}
+
+	internal void OpenSettings()
+	{
+		Restore();
+		_window.NavigateToSettings();
 	}
 
 	private static bool IsAppRunning(IReadOnlyDictionary<Guid, ProcessStatus> statuses, Guid appId)
@@ -1207,7 +1261,7 @@ public sealed class TrayIconService : IDisposable
 		// Match main window Chip bar order: named groups sorted alphabetically, with "未分组" placed last.
 		IEnumerable<string> orderedGroupNames = map.Keys
 			.OrderBy(name => string.Equals(name, UngroupedName, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
-			.ThenBy(name => name, StringComparer.OrdinalIgnoreCase);
+			.ThenBy(name => name, StringComparer.CurrentCultureIgnoreCase);
 
 		bool singleGroup = map.Count == 1;
 		List<ApplicationGroupMenu> result = new List<ApplicationGroupMenu>(map.Count);
@@ -1292,7 +1346,7 @@ public sealed class TrayIconService : IDisposable
 		});
 	}
 
-	private async Task ExecuteAppFromTrayAsync(ApplicationItem app, TrayAppAction action)
+	internal async Task ExecuteAppFromTrayAsync(ApplicationItem app, TrayAppAction action, Window? panel = null)
 	{
 		if (_disposed)
 		{
@@ -1320,7 +1374,7 @@ public sealed class TrayIconService : IDisposable
 				await AppServices.LaunchService.OpenFileLocationAsync(app.Id);
 				break;
 			case TrayAppAction.LaunchWithArgs:
-				await LaunchAppIfStoppedAsync(app, appName, withArgs: true);
+				LaunchWithArguments(app, appName, panel);
 				break;
 			default:
 				await LaunchAppIfStoppedAsync(app, appName);
@@ -1360,7 +1414,7 @@ public sealed class TrayIconService : IDisposable
 		}
 	}
 
-	private async Task LaunchAppIfStoppedAsync(ApplicationItem app, string appName, bool withArgs = false)
+	private async Task LaunchAppIfStoppedAsync(ApplicationItem app, string appName)
 	{
 		ProcessStatus status = await Task.Run(() => AppServices.ProcessService.GetRunningStatus(app.Id));
 		if (_disposed)
@@ -1373,31 +1427,26 @@ public sealed class TrayIconService : IDisposable
 			await ActivateAppFromTrayAsync(app, appName);
 			return;
 		}
-		string? arguments = null;
-		if (withArgs)
+		LaunchAppFromTray(app, appName);
+	}
+
+	private void LaunchWithArguments(ApplicationItem app, string appName, Window? panel)
+	{
+		var dialog = new LaunchArgumentsDialog(appName, app.Arguments);
+		if (panel != null)
 		{
-			LaunchArgumentsDialog dialog = new LaunchArgumentsDialog(appName, app.Arguments);
-			if (_window.IsVisible)
-			{
-				dialog.Owner = _window;
-			}
-			if (dialog.ShowDialog() != true)
-			{
-				return;
-			}
-			arguments = dialog.Arguments;
-			status = await Task.Run(() => AppServices.ProcessService.GetRunningStatus(app.Id));
-			if (_disposed)
-			{
-				return;
-			}
-			if (status.IsRunning)
-			{
-				await ActivateAppFromTrayAsync(app, appName);
-				return;
-			}
+			dialog.Owner = panel;
+			dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
 		}
-		LaunchAppFromTray(app, appName, arguments);
+		else if (_window.IsVisible)
+		{
+			dialog.Owner = _window;
+		}
+		if (dialog.ShowDialog() == true && !_disposed)
+		{
+			panel?.Hide();
+			LaunchAppFromTray(app, appName, dialog.Arguments);
+		}
 	}
 
 	private void LaunchAppFromTray(ApplicationItem app, string appName, string? arguments = null)
@@ -1779,9 +1828,19 @@ public sealed class TrayIconService : IDisposable
 		}
 	}
 
+	private void OnNotifyIconMouseDown(object? sender, MouseEventArgs e)
+	{
+		if (e.Button != MouseButtons.Left || AppServices.Config.Settings.TrayLeftClickAction != TrayLeftClickAction.ShowQuickPanel)
+		{
+			return;
+		}
+		_quickPanel ??= new TrayQuickPanelWindow(this, _overview);
+		_quickPanel.Toggle();
+	}
+
 	private void OnNotifyIconMouseClick(object? sender, MouseEventArgs e)
 	{
-		if (e.Button != MouseButtons.Left)
+		if (e.Button != MouseButtons.Left || AppServices.Config.Settings.TrayLeftClickAction == TrayLeftClickAction.ShowQuickPanel)
 		{
 			return;
 		}
@@ -1820,6 +1879,7 @@ public sealed class TrayIconService : IDisposable
 
 	public void Restore()
 	{
+		_quickPanel?.Hide();
 		_window.Show();
 		if (_window.WindowState == WindowState.Minimized)
 		{
@@ -1873,9 +1933,13 @@ public sealed class TrayIconService : IDisposable
 		_window.Activated -= OnWindowActivated;
 		_window.Deactivated -= OnWindowDeactivated;
 		_notifyIcon.Visible = false;
+		_notifyIcon.MouseDown -= OnNotifyIconMouseDown;
 		_notifyIcon.MouseClick -= OnNotifyIconMouseClick;
+		_quickPanel?.Release();
+		_quickPanel = null;
 		_menu.Opening -= OnMenuOpening;
 		_menu.Opened -= OnMenuOpened;
+		_menu.Closing -= OnMenuClosing;
 		DisposeMenuScopedImages();
 		foreach (Image icon in _appIconCache.Values)
 		{
@@ -1982,7 +2046,7 @@ public sealed class TrayIconService : IDisposable
 		}
 	}
 
-	private enum TrayAppAction
+	internal enum TrayAppAction
 	{
 		Launch,
 		LaunchWithArgs,

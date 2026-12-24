@@ -138,6 +138,7 @@ public sealed class SettingsViewModel : ViewModelBase
 		{
 			_isDarkMode = _settings.IsDarkMode;
 			OnPropertyChanged("IsDarkMode");
+			OnPropertyChanged(nameof(BackgroundThemeHint));
 		}
 		if (_isCompactList != _settings.IsCompactList)
 		{
@@ -164,7 +165,7 @@ public sealed class SettingsViewModel : ViewModelBase
 			if (SetProperty(ref _isDarkMode, value, "IsDarkMode"))
 			{
 				_settings.IsDarkMode = value;
-				IsEditingDarkBackground = value;
+				OnPropertyChanged(nameof(BackgroundThemeHint));
 				ThemeService.ApplyTheme(value);
 				BackgroundEffectService.Apply(Application.Current?.MainWindow, _settings);
 				if (Application.Current?.MainWindow is MainWindow mainWin)
@@ -203,6 +204,12 @@ public sealed class SettingsViewModel : ViewModelBase
 			if (SetProperty(ref _isEditingDarkBackground, value, "IsEditingDarkBackground"))
 			{
 				OnPropertyChanged("IsEditingLightBackground");
+				OnPropertyChanged(nameof(BackgroundThemeHint));
+				OnPropertyChanged(nameof(EditingImagePath));
+				OnPropertyChanged(nameof(EditingPreview));
+				OnPropertyChanged(nameof(EditingStyle));
+				OnPropertyChanged(nameof(EditingStrength));
+				OnPropertyChanged(nameof(IsEditingStrengthEnabled));
 			}
 		}
 	}
@@ -326,6 +333,7 @@ public sealed class SettingsViewModel : ViewModelBase
 			{
 				_settings.AllowForceKill = value;
 				AppServices.Storage.ScheduleSave(AppServices.Config);
+				AppServices.NotifyTraySettingsChanged();
 			}
 		}
 	}
@@ -509,6 +517,58 @@ public sealed class SettingsViewModel : ViewModelBase
 		}
 	}
 
+	public string BackgroundThemeHint
+	{
+		get
+		{
+			if (IsDarkMode == IsEditingDarkBackground)
+			{
+				return string.Empty;
+			}
+			return IsDarkMode
+				? "当前为深色模式，切换到浅色模式后将应用此壁纸。"
+				: "当前为浅色模式，切换到深色模式后将应用此壁纸。";
+		}
+	}
+
+	public string EditingImagePath => IsEditingDarkBackground ? DarkBackgroundImagePath : LightBackgroundImagePath;
+
+	public ImageSource? EditingPreview => TryLoadPreview(EditingImagePath);
+
+	public BackgroundStyle EditingStyle
+	{
+		get => IsEditingDarkBackground ? DarkBackgroundStyle : LightBackgroundStyle;
+		set
+		{
+			if (IsEditingDarkBackground)
+			{
+				DarkBackgroundStyle = value;
+			}
+			else
+			{
+				LightBackgroundStyle = value;
+			}
+		}
+	}
+
+	public double EditingStrength
+	{
+		get => IsEditingDarkBackground ? DarkBackgroundEffectStrength : LightBackgroundEffectStrength;
+		set
+		{
+			if (IsEditingDarkBackground)
+			{
+				DarkBackgroundEffectStrength = value;
+			}
+			else
+			{
+				LightBackgroundEffectStrength = value;
+			}
+		}
+	}
+
+	public bool IsEditingStrengthEnabled => EditingStyle is BackgroundStyle.FrostedGlass or BackgroundStyle.Dimmed;
+
 	public string LightBackgroundImagePath
 	{
 		get
@@ -521,16 +581,12 @@ public sealed class SettingsViewModel : ViewModelBase
 			if (SetProperty(ref _lightBackgroundImagePath, normalized, "LightBackgroundImagePath"))
 			{
 				_settings.LightBackgroundImagePath = normalized;
-				OnPropertyChanged("LightBackgroundPreview");
-				OnPropertyChanged("HasLightBackgroundPreview");
+				OnPropertyChanged(nameof(EditingImagePath));
+				OnPropertyChanged(nameof(EditingPreview));
 				ApplyAndSaveBackgroundEffect();
 			}
 		}
 	}
-
-	public ImageSource? LightBackgroundPreview => TryLoadPreview(_lightBackgroundImagePath);
-
-	public bool HasLightBackgroundPreview => !string.IsNullOrWhiteSpace(_lightBackgroundImagePath) && File.Exists(_lightBackgroundImagePath);
 
 	public BackgroundStyle LightBackgroundStyle
 	{
@@ -544,7 +600,8 @@ public sealed class SettingsViewModel : ViewModelBase
 			if (SetProperty(ref _lightBackgroundStyle, normalized, "LightBackgroundStyle"))
 			{
 				_settings.LightBackgroundStyle = normalized;
-				OnPropertyChanged("IsLightEffectStrengthEnabled");
+				OnPropertyChanged(nameof(EditingStyle));
+				OnPropertyChanged(nameof(IsEditingStrengthEnabled));
 				ApplyAndSaveBackgroundEffect();
 			}
 		}
@@ -567,6 +624,7 @@ public sealed class SettingsViewModel : ViewModelBase
 					_lightBackgroundEffectStrength = normalized;
 					OnPropertyChanged("LightBackgroundEffectStrength");
 				}
+				OnPropertyChanged(nameof(EditingStrength));
 				ApplyAndSaveBackgroundEffect();
 			}
 		}
@@ -584,16 +642,12 @@ public sealed class SettingsViewModel : ViewModelBase
 			if (SetProperty(ref _darkBackgroundImagePath, normalized, "DarkBackgroundImagePath"))
 			{
 				_settings.DarkBackgroundImagePath = normalized;
-				OnPropertyChanged("DarkBackgroundPreview");
-				OnPropertyChanged("HasDarkBackgroundPreview");
+				OnPropertyChanged(nameof(EditingImagePath));
+				OnPropertyChanged(nameof(EditingPreview));
 				ApplyAndSaveBackgroundEffect();
 			}
 		}
 	}
-
-	public ImageSource? DarkBackgroundPreview => TryLoadPreview(_darkBackgroundImagePath);
-
-	public bool HasDarkBackgroundPreview => !string.IsNullOrWhiteSpace(_darkBackgroundImagePath) && File.Exists(_darkBackgroundImagePath);
 
 	public BackgroundStyle DarkBackgroundStyle
 	{
@@ -607,7 +661,8 @@ public sealed class SettingsViewModel : ViewModelBase
 			if (SetProperty(ref _darkBackgroundStyle, normalized, "DarkBackgroundStyle"))
 			{
 				_settings.DarkBackgroundStyle = normalized;
-				OnPropertyChanged("IsDarkEffectStrengthEnabled");
+				OnPropertyChanged(nameof(EditingStyle));
+				OnPropertyChanged(nameof(IsEditingStrengthEnabled));
 				ApplyAndSaveBackgroundEffect();
 			}
 		}
@@ -630,14 +685,11 @@ public sealed class SettingsViewModel : ViewModelBase
 					_darkBackgroundEffectStrength = normalized;
 					OnPropertyChanged("DarkBackgroundEffectStrength");
 				}
+				OnPropertyChanged(nameof(EditingStrength));
 				ApplyAndSaveBackgroundEffect();
 			}
 		}
 	}
-
-	public bool IsLightEffectStrengthEnabled => LightBackgroundStyle == BackgroundStyle.FrostedGlass || LightBackgroundStyle == BackgroundStyle.Dimmed;
-
-	public bool IsDarkEffectStrengthEnabled => DarkBackgroundStyle == BackgroundStyle.FrostedGlass || DarkBackgroundStyle == BackgroundStyle.Dimmed;
 
 	public double PanelOpacity
 	{
