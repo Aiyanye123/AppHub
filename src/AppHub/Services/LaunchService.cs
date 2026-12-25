@@ -18,6 +18,8 @@ public sealed class LaunchService
 
 	private readonly AppLogger _logger;
 
+	internal Func<ApplicationItem, bool>? IsUpdating { get; set; }
+
 	public LaunchService(AppCatalogService catalog, ProcessControlService processControl, AppLogger logger)
 	{
 		_catalog = catalog;
@@ -152,6 +154,10 @@ public sealed class LaunchService
 
 	private LaunchResult LaunchInternal(ApplicationItem app, string args, bool focusExisting)
 	{
+		if (IsUpdating?.Invoke(app) == true)
+		{
+			return new LaunchResult { ErrorMessage = "此应用正在更新或等待恢复，请先查看更新中心。" };
+		}
 		if (focusExisting)
 		{
 			ProcessStatus existingStatus = _processControl.GetRunningStatus(app.Id);

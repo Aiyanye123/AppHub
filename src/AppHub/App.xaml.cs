@@ -91,6 +91,12 @@ public partial class App : Application
 			window.Show();
 		}
 		AppServices.StatusScheduler.Start();
+		AppServices.Updates.Start();
+		if (AppServices.Updates.RecoveryWarning.Length > 0)
+		{
+			AppServices.Logger.Warn(AppServices.Updates.RecoveryWarning);
+			ToastService.ShowWarning("部分绿色版更新需要手动恢复，请打开更新中心查看。");
+		}
 		if (options.LaunchAppId.HasValue)
 		{
 			await LaunchAppAsync(options.LaunchAppId.Value);
@@ -110,6 +116,15 @@ public partial class App : Application
 		}
 		if (_servicesInitialized)
 		{
+			try
+			{
+				AppServices.Updates.Dispose();
+			}
+			catch (Exception ex)
+			{
+				AppServices.Logger.Error("Update interrupted during shutdown", ex);
+				e.ApplicationExitCode = 1;
+			}
 			AppServices.StatusScheduler.Dispose();
 			try
 			{

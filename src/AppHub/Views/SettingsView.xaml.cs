@@ -102,6 +102,58 @@ public partial class SettingsView : UserControl
 		ToastService.ShowSuccess($"已清理 {deleted} 个日志文件。");
 	}
 
+	private void OnSaveGitHubToken(object sender, RoutedEventArgs e)
+	{
+		if (string.IsNullOrWhiteSpace(GitHubTokenBox.Password))
+		{
+			ToastService.ShowWarning("请输入 GitHub Token。");
+			return;
+		}
+
+		try
+		{
+			ViewModel.SaveGitHubToken(GitHubTokenBox.Password);
+			GitHubTokenBox.Clear();
+			ToastService.ShowSuccess("GitHub Token 已安全保存。");
+		}
+		catch (Exception ex)
+		{
+			ToastService.ShowError("保存 Token 失败：" + ex.Message);
+		}
+	}
+
+	private void OnClearGitHubToken(object sender, RoutedEventArgs e)
+	{
+		try
+		{
+			ViewModel.ClearGitHubToken();
+			GitHubTokenBox.Clear();
+			ToastService.ShowSuccess("GitHub Token 已清除。");
+		}
+		catch (Exception ex)
+		{
+			ToastService.ShowError("清除 Token 失败：" + ex.Message);
+		}
+	}
+
+	private async void OnClearUpdateCache(object sender, RoutedEventArgs e)
+	{
+		ClearUpdateCacheButton.IsEnabled = false;
+		try
+		{
+			await AppServices.Updates.ClearCacheAsync();
+			ToastService.ShowSuccess("更新缓存已清理。");
+		}
+		catch (Exception ex)
+		{
+			ToastService.ShowError("清理更新缓存失败：" + ex.Message);
+		}
+		finally
+		{
+			ClearUpdateCacheButton.IsEnabled = true;
+		}
+	}
+
 	private void OnExportConfig(object sender, RoutedEventArgs e)
 	{
 		SaveFileDialog dialog = new SaveFileDialog
@@ -159,11 +211,18 @@ public partial class SettingsView : UserControl
 				throw new InvalidDataException("配置文件无效或版本过新。");
 			}
 
+			if (AppServices.Updates.HasActiveJobs)
+			{
+				ToastService.ShowWarning("当前有更新任务正在运行。请等待任务完成后再导入配置。");
+				return;
+			}
+
 			if (MessageBox.Show("导入将覆盖当前配置，是否继续？", "导入配置", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
 			{
 				return;
 			}
 
+			AppServices.Updates.PrepareImport(imported);
 			AppServices.Storage.SaveForRestart(imported);
 			MessageBox.Show("配置已导入。AppHub 将退出，请重新启动。", "导入完成", MessageBoxButton.OK, MessageBoxImage.Information);
 			if (Application.Current.MainWindow is MainWindow mainWindow)

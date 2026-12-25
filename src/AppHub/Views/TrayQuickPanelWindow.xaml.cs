@@ -23,6 +23,8 @@ public partial class TrayQuickPanelWindow : Window
 	private bool _released;
 	private uint? _dismissedInput;
 
+	internal bool IsDialogOpen => _dialogOpen;
+
 	internal TrayQuickPanelWindow(TrayIconService tray, OverviewViewModel overview)
 	{
 		_tray = tray;

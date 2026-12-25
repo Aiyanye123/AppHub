@@ -155,6 +155,28 @@ public sealed class ProcessControlService
 		}
 	}
 
+	// Updates must never inherit the ordinary close command's forced termination policy.
+	public async Task RequestGracefulExitAsync(Guid appId, CancellationToken token)
+	{
+		if (CaptureTarget(appId) is not { } scan)
+		{
+			return;
+		}
+		var status = await Task.Run(() => ScanStatus(scan), token);
+		if (!status.IsRunning)
+		{
+			return;
+		}
+		token.ThrowIfCancellationRequested();
+		CloseMatchingProcesses(scan.Target, status.MatchedProcesses, force: false);
+		int timeout = NormalizeCloseGracePeriodMs(_settings.CloseGracePeriodMs);
+		long deadline = Environment.TickCount64 + timeout;
+		while (Environment.TickCount64 < deadline && status.MatchedProcesses.Any(IsPossiblyStillRunning))
+		{
+			await Task.Delay(200, token);
+		}
+	}
+
 	public async Task<CloseResult> CloseAppAsync(Guid appId, bool force)
 	{
 		if (CaptureTarget(appId) is not { } target)

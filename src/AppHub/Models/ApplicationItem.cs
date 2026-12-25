@@ -10,6 +10,8 @@ public sealed class ApplicationItem
 
 	public string DisplayName { get; set; } = string.Empty;
 
+	public Updates.UpdateProfile? Update { get; set; }
+
 	public SourceType SourceType { get; set; }
 
 	public string TargetPath { get; set; } = string.Empty;
@@ -62,6 +64,7 @@ public sealed class ApplicationItem
 		{
 			Id = Id,
 			DisplayName = DisplayName,
+			Update = Update?.Clone(),
 			SourceType = SourceType,
 			TargetPath = TargetPath,
 			ShortcutPath = ShortcutPath,

@@ -80,6 +80,8 @@ public sealed class OverviewViewModel : ViewModelBase
 
 	public IAsyncRelayCommand RefreshCommand { get; }
 
+	public AppHub.Services.Updates.UpdateCoordinator Updates => AppServices.Updates;
+
 	public IRelayCommand ToggleThemeCommand { get; }
 
 	public IRelayCommand ClearSelectionCommand { get; }
@@ -453,6 +455,7 @@ public sealed class OverviewViewModel : ViewModelBase
 			await _processService.RefreshAllStatusAsync();
 		});
 		_processService.ProcessStatusesChanged += OnProcessStatusesChanged;
+		Updates.Installed += app => FindApp(app.Id)?.RefreshIcon();
 		Apps.CollectionChanged += OnAppsCollectionChanged;
 		RefreshGroupOptions();
 		LoadApps();

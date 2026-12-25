@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using AppHub.Helpers;
 using AppHub.Models;
 using AppHub.Services;
+using AppHub.Services.Updates;
 
 namespace AppHub.Infrastructure;
 
@@ -33,6 +34,8 @@ public static class AppServices
 
 	public static StatusRefreshScheduler StatusScheduler { get; private set; }
 
+	public static UpdateCoordinator Updates { get; private set; } = null!;
+
 	public static AutoStartService AutoStartService { get; private set; }
 
 	public static void Initialize()
@@ -56,6 +59,21 @@ public static class AppServices
 			ProcessService = new ProcessControlService(Catalog, Config.Settings, Logger);
 			LaunchService = new LaunchService(Catalog, ProcessService, Logger);
 			StatusScheduler = new StatusRefreshScheduler(ProcessService, Config.Settings, Logger);
+			Config.Settings.Updates ??= new();
+			Updates = new UpdateCoordinator(PathHelper.GetAppDataDirectory(), Catalog, ProcessService, Config.Settings.Updates, Logger);
+			LaunchService.IsUpdating = Updates.BlocksLaunch;
+			Updates.Installed += app =>
+			{
+				StatusScheduler.RequestImmediateRefresh();
+				try
+				{
+					IconService.Invalidate(app);
+				}
+				catch (Exception ex)
+				{
+					Logger.Error("Cannot invalidate updated application icon", ex);
+				}
+			};
 			Catalog.ProcessTrackingInvalidated += _ => StatusScheduler.RequestImmediateRefresh();
 			AutoStartService = new AutoStartService(Logger);
 			if (Config.Settings.AutoStart)
@@ -98,6 +116,11 @@ public static class AppServices
 			Config.SchemaVersion = 5;
 			changed = true;
 		}
+		if (Config.SchemaVersion < 6)
+		{
+			MigrateToVersion6(Config);
+			changed = true;
+		}
 		if (Config.SchemaVersion < AppConfig.CurrentSchemaVersion)
 		{
 			Config.SchemaVersion = AppConfig.CurrentSchemaVersion;
@@ -107,6 +130,20 @@ public static class AppServices
 		{
 			Storage.Save(Config);
 		}
+	}
+
+	public static void MigrateToVersion6(AppConfig config)
+	{
+		if (config.SchemaVersion >= 6)
+		{
+			return;
+		}
+		foreach (ApplicationItem app in config.Apps)
+		{
+			app.Update = null;
+		}
+		config.Settings.Updates = new();
+		config.SchemaVersion = 6;
 	}
 
 	private static void MigrateToVersion2()

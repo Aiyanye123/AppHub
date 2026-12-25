@@ -112,6 +112,13 @@ public sealed class AppCatalogService
 		return result;
 	}
 
+	public void SaveUpdateProfile(Guid id, AppHub.Models.Updates.UpdateProfile profile)
+	{
+		var app = GetAppById(id) ?? throw new InvalidOperationException("应用已移除。");
+		app.Update = profile.Clone();
+		SaveChanges();
+	}
+
 	public void UpdateApp(ApplicationItem item)
 	{
 		ApplicationItem existing = GetAppById(item.Id) ?? throw new InvalidOperationException("App not found.");
@@ -119,6 +126,7 @@ public sealed class AppCatalogService
 			|| !string.Equals(existing.TargetPath, item.TargetPath, StringComparison.OrdinalIgnoreCase);
 		existing.DisplayName = item.DisplayName;
 		existing.SourceType = item.SourceType;
+		existing.Update = item.SourceType == SourceType.Folder ? null : item.Update?.Clone();
 		existing.TargetPath = item.TargetPath;
 		existing.ShortcutPath = item.ShortcutPath;
 		existing.Arguments = item.Arguments;

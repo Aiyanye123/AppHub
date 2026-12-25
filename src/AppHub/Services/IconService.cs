@@ -90,6 +90,17 @@ public sealed class IconService
 		app.CustomIconPath = path;
 	}
 
+	public void Invalidate(ApplicationItem app)
+	{
+		string path = GetCachePath(app.Id, app.TargetPath);
+		if (File.Exists(path))
+		{
+			Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
+				Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+				Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+		}
+	}
+
 	public void ClearCache()
 	{
 		string dir = PathHelper.GetIconCacheDirectory();
@@ -110,6 +121,7 @@ public sealed class IconService
 		BitmapImage bitmapImage = new BitmapImage();
 		bitmapImage.BeginInit();
 		bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+		bitmapImage.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
 		bitmapImage.UriSource = new Uri(path, UriKind.Absolute);
 		bitmapImage.EndInit();
 		((Freezable)bitmapImage).Freeze();

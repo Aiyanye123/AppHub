@@ -111,6 +111,13 @@ public partial class MainWindow : Window
 			App.TrayIconService?.HideToTray(showHint: true);
 			return;
 		}
+		if (AppServices.Updates.IsCommitting)
+		{
+			e.Cancel = true;
+			_allowClose = false;
+			MessageBox.Show("正在切换应用目录，请在更新完成后退出。", "AppHub", MessageBoxButton.OK, MessageBoxImage.Information);
+			return;
+		}
 		_globalHotkeyService.Dispose();
 	}
 

@@ -398,7 +398,7 @@
                   <TextBlock Text="托盘左键" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
                   <ComboBox Grid.Column="1" Width="220" SelectedValuePath="Tag" SelectedValue="{Binding TrayLeftClickAction, Mode=TwoWay}">
                     <ComboBoxItem Content="打开主窗口" Tag="{x:Static models:TrayLeftClickAction.OpenWindow}" />
-                    <ComboBoxItem Content="原生应用菜单" Tag="{x:Static models:TrayLeftClickAction.ShowMenu}" />
+                    <ComboBoxItem Content="弹出应用菜单" Tag="{x:Static models:TrayLeftClickAction.ShowMenu}" />
                     <ComboBoxItem Content="快捷启动面板" Tag="{x:Static models:TrayLeftClickAction.ShowQuickPanel}" />
                   </ComboBox>
                 </Grid>
@@ -436,6 +436,97 @@
             </TabItem.Header>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Margin="26,24,26,28">
+                <TextBlock Text="应用更新" Style="{StaticResource RowTitle}" />
+                <TextBlock Text="检查间隔从 1 到 168 小时；启动检查会在 AppHub 启动后稍候执行。" Style="{StaticResource RowDescription}" />
+
+                <Grid Margin="0,14,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="自动检查更新" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="按设定周期检查已启用的应用。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Content="启用" IsChecked="{Binding AutoCheckUpdates}" VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid Margin="0,12,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="检查周期" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBox Width="72" Text="{Binding UpdateIntervalHours, UpdateSourceTrigger=LostFocus}" />
+                    <TextBlock Text="小时" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource SecondaryTextBrush}" />
+                  </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,12,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="启动后检查" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="AppHub 启动并稳定后，检查已启用的应用。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Content="启用" IsChecked="{Binding CheckUpdatesOnStartup}" VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid Margin="0,12,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="默认包含预发布版本" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="仅对支持预发布版本的更新源生效。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Content="包含" IsChecked="{Binding IncludePrereleaseUpdates}" VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid Margin="0,12,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="保留旧版数量" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="设为 0 不保留旧版；最多保留 20 个。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <TextBox Grid.Column="1" Width="72" VerticalAlignment="Center" Text="{Binding UpdateBackupCount, UpdateSourceTrigger=LostFocus}" />
+                </Grid>
+
+                <TextBlock Text="GitHub Token（可选）" Style="{StaticResource RowTitle}" Margin="0,16,0,0" />
+                <TextBlock Text="仅用于 GitHub API 鉴权，由系统安全存储服务保存。" Style="{StaticResource RowDescription}" />
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <PasswordBox x:Name="GitHubTokenBox" Grid.Column="0" VerticalContentAlignment="Center" />
+                  <Button Grid.Column="1" Margin="8,0,0,0" Content="保存 Token" Style="{StaticResource SecondaryButton}" Click="OnSaveGitHubToken" />
+                  <Button Grid.Column="2" Margin="8,0,0,0" Content="清除" Style="{StaticResource SubtleButton}" Click="OnClearGitHubToken" />
+                </Grid>
+                <TextBlock Text="{Binding GitHubTokenStatus}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="2,5,0,0" />
+
+                <Grid Margin="0,12,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="更新缓存" Style="{StaticResource RowTitle}" />
+                    <TextBlock Text="清理本地更新元数据与下载缓存。" Style="{StaticResource RowDescription}" />
+                  </StackPanel>
+                  <Button x:Name="ClearUpdateCacheButton" Grid.Column="1" Content="清理缓存" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Click="OnClearUpdateCache" />
+                </Grid>
+
+                <Separator Margin="0,16" Background="{DynamicResource BorderBrush}" />
+
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AppHub.Infrastructure;
 using AppHub.Models;
+using AppHub.Models.Updates;
 using CommunityToolkit.Mvvm.Input;
 
 namespace AppHub.ViewModels;
@@ -29,6 +30,8 @@ public sealed class SettingsViewModel : ViewModelBase
 	private const int DefaultDarkPanelOpacity = 88;
 
 	private readonly AppSettings _settings;
+
+	private readonly UpdateSettings _updateSettings;
 
 	private bool _isDarkMode;
 
@@ -83,6 +86,7 @@ public sealed class SettingsViewModel : ViewModelBase
 	public SettingsViewModel()
 	{
 		_settings = AppServices.Config.Settings;
+		_updateSettings = _settings.Updates;
 		_isDarkMode = _settings.IsDarkMode;
 		_isCompactList = _settings.IsCompactList;
 		_isEditingDarkBackground = _settings.IsDarkMode;
@@ -191,6 +195,108 @@ public sealed class SettingsViewModel : ViewModelBase
 				AppServices.Storage.ScheduleSave(AppServices.Config);
 			}
 		}
+	}
+
+	public bool AutoCheckUpdates
+	{
+		get => _updateSettings.AutoCheck;
+		set
+		{
+			if (_updateSettings.AutoCheck == value)
+			{
+				return;
+			}
+			_updateSettings.AutoCheck = value;
+			OnPropertyChanged(nameof(AutoCheckUpdates));
+			SaveUpdateSettings();
+		}
+	}
+
+	public int UpdateIntervalHours
+	{
+		get => _updateSettings.IntervalHours;
+		set
+		{
+			int normalized = Math.Clamp(value, 1, 168);
+			if (_updateSettings.IntervalHours == normalized)
+			{
+				return;
+			}
+			_updateSettings.IntervalHours = normalized;
+			OnPropertyChanged(nameof(UpdateIntervalHours));
+			SaveUpdateSettings();
+		}
+	}
+
+	public bool CheckUpdatesOnStartup
+	{
+		get => _updateSettings.CheckOnStartup;
+		set
+		{
+			if (_updateSettings.CheckOnStartup == value)
+			{
+				return;
+			}
+			_updateSettings.CheckOnStartup = value;
+			OnPropertyChanged(nameof(CheckUpdatesOnStartup));
+			SaveUpdateSettings();
+		}
+	}
+
+	public bool IncludePrereleaseUpdates
+	{
+		get => _updateSettings.IncludePrerelease;
+		set
+		{
+			if (_updateSettings.IncludePrerelease == value)
+			{
+				return;
+			}
+			_updateSettings.IncludePrerelease = value;
+			OnPropertyChanged(nameof(IncludePrereleaseUpdates));
+			SaveUpdateSettings();
+		}
+	}
+
+	public int UpdateBackupCount
+	{
+		get => _updateSettings.BackupCount;
+		set
+		{
+			int normalized = Math.Clamp(value, 0, 20);
+			if (_updateSettings.BackupCount == normalized)
+			{
+				return;
+			}
+			_updateSettings.BackupCount = normalized;
+			OnPropertyChanged(nameof(UpdateBackupCount));
+			SaveUpdateSettings();
+		}
+	}
+
+	public string GitHubTokenStatus => AppServices.Updates.HasToken ? "已安全保存 Token" : "未设置 Token";
+
+	public void SaveGitHubToken(string token)
+	{
+		if (string.IsNullOrWhiteSpace(token))
+		{
+			return;
+		}
+
+		AppServices.Updates.SetToken(token);
+		OnPropertyChanged(nameof(GitHubTokenStatus));
+	}
+
+	public void ClearGitHubToken()
+	{
+		AppServices.Updates.SetToken(null);
+		OnPropertyChanged(nameof(GitHubTokenStatus));
+	}
+
+	private void SaveUpdateSettings()
+	{
+		AppServices.Storage.ScheduleSave(AppServices.Config);
+		AppServices.Updates.SettingsChanged();
 	}
 
 	public bool IsEditingDarkBackground

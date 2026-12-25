@@ -6,6 +6,8 @@ public sealed class AppSettings
 
 	public bool AutoStart { get; set; }
 
+	public Updates.UpdateSettings Updates { get; set; } = new();
+
 	public int RefreshIntervalMs { get; set; } = DefaultRefreshIntervalMs;
 
 	public int CloseGracePeriodMs { get; set; } = 5000;

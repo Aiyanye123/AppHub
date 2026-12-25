@@ -173,6 +173,16 @@
           </Border>
 
           <StackPanel Grid.Column="2" Orientation="Horizontal">
+            <Button Style="{StaticResource ToolButton}" Click="OnOpenUpdates" Width="Auto" MinWidth="34" Margin="8,0,0,0"
+                    ToolTip="更新中心 (Ctrl+U)" AutomationProperties.Name="更新中心">
+              <StackPanel Orientation="Horizontal" Margin="6,0">
+                <TextBlock Text="&#xE896;" Style="{StaticResource IconGlyph}" />
+                <Border CornerRadius="8" Background="{DynamicResource AccentBrush}" Margin="4,0,0,0" Padding="5,0"
+                        Visibility="{Binding Updates.HasAvailable, Converter={StaticResource BooleanToVisibilityConverter}}">
+                  <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource CardBgBrush}" Text="{Binding Updates.AvailableCount}" />
+                </Border>
+              </StackPanel>
+            </Button>
             <Button Margin="10,0,8,0" Style="{StaticResource ToolButton}" Command="{Binding RefreshCommand}"
                     ToolTip="刷新运行状态 (F5)" AutomationProperties.Name="刷新运行状态">
               <TextBlock Text="&#xE72C;" Style="{StaticResource IconGlyph}" />
@@ -616,6 +626,24 @@
               <Separator DockPanel.Dock="Top" Background="{DynamicResource BorderBrush}" Margin="0,0,0,12" />
               <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
+                  <Button Click="OnOpenUpdates" Padding="8,5" HorizontalContentAlignment="Stretch" Margin="0,0,0,12"
+                          ToolTip="{Binding UpdateJob.Summary}">
+                    <Button.Style>
+                      <Style TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding UpdateJob}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Button.Style>
+                    <DockPanel>
+                      <TextBlock Text="&#xE896;" Style="{StaticResource IconGlyph}" Margin="0,0,8,0" />
+                      <TextBlock Text="&#xE76C;" Style="{StaticResource IconGlyph}" DockPanel.Dock="Right" FontSize="10" />
+                      <TextBlock Text="{Binding UpdateJob.Summary}" Foreground="{DynamicResource AccentBrush}" FontSize="12"
+                                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </DockPanel>
+                  </Button>
                   <ContentControl Tag="路径" Content="{Binding TargetPath}" Style="{StaticResource InspectorField}" />
                   <ContentControl Tag="启动参数" Content="{Binding ArgumentsDisplay}" Style="{StaticResource InspectorField}"
                                   Visibility="{Binding ShowArguments, Converter={StaticResource BooleanToVisibilityConverter}}" />

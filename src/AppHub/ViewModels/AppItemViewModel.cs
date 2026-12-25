@@ -51,6 +51,8 @@ public sealed class AppItemViewModel : ViewModelBase
 
 	public ApplicationItem Model => _model;
 
+	public Models.Updates.UpdateJob? UpdateJob => AppServices.Updates.Find(Id);
+
 	public string DisplayName
 	{
 		get
@@ -447,6 +449,7 @@ public sealed class AppItemViewModel : ViewModelBase
 
 	public void SyncFromModel()
 	{
+		OnPropertyChanged(nameof(UpdateJob));
 		_displayName = _model.DisplayName;
 		_groupName = NormalizeGroupName(_model.GroupName);
 		_isPinned = IsPinnedInActiveGroup();

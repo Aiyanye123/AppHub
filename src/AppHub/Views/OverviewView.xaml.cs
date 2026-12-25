@@ -280,9 +280,37 @@ public partial class OverviewView : UserControl
 		}
 	}
 
+	private UpdateCenterWindow? _updateCenter;
+
+	private void OnOpenUpdates(object sender, RoutedEventArgs e)
+	{
+		if (_updateCenter == null)
+		{
+			_updateCenter = new UpdateCenterWindow(ViewModel);
+			_updateCenter.Closed += (_, _) => _updateCenter = null;
+			_updateCenter.Show();
+		}
+		if (_updateCenter.WindowState == WindowState.Minimized)
+		{
+			_updateCenter.WindowState = WindowState.Normal;
+		}
+		if (sender is Button { DataContext: AppItemViewModel vm } && vm.UpdateJob != null)
+		{
+			_updateCenter.SelectJob(vm.UpdateJob);
+		}
+		_updateCenter.Activate();
+	}
+
 	private void OnPreviewKeyDown(object sender, KeyEventArgs e)
 	{
 		ModifierKeys modifiers = Keyboard.Modifiers;
+
+		if (modifiers == ModifierKeys.Control && e.Key == Key.U)
+		{
+			OnOpenUpdates(this, e);
+			e.Handled = true;
+			return;
+		}
 
 		if (modifiers == ModifierKeys.Control && e.Key == Key.F)
 		{
@@ -498,12 +526,18 @@ public partial class OverviewView : UserControl
 
 	internal static void EditApp(Window owner, AppItemViewModel vm)
 	{
+		if (vm.UpdateJob?.Busy == true)
+		{
+			ToastService.ShowWarning("请等待更新任务完成或取消后再编辑。");
+			return;
+		}
 		EditAppDialog editDialog = new EditAppDialog(vm.Model, AppServices.Catalog.GetGroupNames(), isAddingNew: false)
 		{
 			Owner = owner
 		};
 		if (editDialog.ShowDialog() == true)
 		{
+			vm.UpdateJob?.Cancel();
 			AppServices.Catalog.UpdateApp(editDialog.EditedItem);
 			vm.SyncFromModel();
 			AppServices.StatusScheduler.RequestImmediateRefresh();
@@ -513,6 +547,11 @@ public partial class OverviewView : UserControl
 
 	private void OnRemoveRequested(AppItemViewModel vm)
 	{
+		if (vm.UpdateJob?.Busy == true)
+		{
+			ToastService.ShowWarning("请等待更新任务完成或取消后再移除。");
+			return;
+		}
 		ApplicationItem snapshot = vm.Model.Clone();
 		string displayName = vm.DisplayName;
 		AppServices.Catalog.RemoveApp(vm.Id);
