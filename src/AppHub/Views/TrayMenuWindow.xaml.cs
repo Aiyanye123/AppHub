@@ -19,7 +19,9 @@ namespace AppHub.Views;
 
 public partial class TrayMenuWindow : Window
 {
-	private const double SurfaceHeight = 28; // Shadow margins, border and padding.
+	private const double ShadowMargin = 8;
+	public static Thickness SurfaceMargin { get; } = new(ShadowMargin);
+	private const double SurfaceHeight = 2 * ShadowMargin + 12; // Border and padding.
 	private const double RuleHeight = 9;
 	private readonly TrayIconService _tray;
 	private readonly OverviewViewModel _overview;
@@ -101,7 +103,7 @@ public partial class TrayMenuWindow : Window
 			return;
 		}
 		Dismiss();
-		_placement.Prepare(this, 248);
+		_placement.Prepare(this, 248, ShadowMargin);
 		RefreshRows(reset: true);
 		_placement.Align();
 		Show();
@@ -267,7 +269,7 @@ public partial class TrayMenuWindow : Window
 		Group? group = branch.DataContext as Group;
 		if (!_side.IsVisible)
 		{
-			_sidePlacement.PrepareSubmenu(_side, _placement, 300);
+			_sidePlacement.PrepareSubmenu(_side, _placement, 300, ShadowMargin);
 		}
 		_launchGroup.Visibility = group == null ? Visibility.Collapsed : Visibility.Visible;
 		if (group != null)

@@ -51,12 +51,6 @@
       <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="Medium" />
     </Style>
-    <Style x:Key="SegmentTrack" TargetType="Border">
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="3" />
-      <Setter Property="Background" Value="{DynamicResource SegmentTrackBrush}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource PageRootBgBrush}">
@@ -80,7 +74,7 @@
             <Border Name="SearchFrame"
                     Background="{DynamicResource CardBgBrush}"
                     BorderThickness="1.2"
-                    CornerRadius="8">
+                    CornerRadius="{StaticResource ControlCornerRadius}">
               <Border.Style>
                 <Style TargetType="{x:Type Border}">
                   <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
@@ -146,15 +140,14 @@
             </Button>
           </Grid>
 
-          <Border Grid.Column="1" Style="{StaticResource SegmentTrack}" CornerRadius="18">
+          <controls:SegmentTrack Grid.Column="1">
             <StackPanel Orientation="Horizontal">
-              <Button Command="{Binding ShowAllAppsCommand}" controls:ButtonAssist.CornerRadius="15" ToolTip="全部应用与分组">
+              <Button Command="{Binding ShowAllAppsCommand}" ToolTip="全部应用与分组">
                 <Button.Style>
                   <Style TargetType="Button" BasedOn="{StaticResource SegmentButton}">
                     <Style.Triggers>
                       <DataTrigger Binding="{Binding IsRunningFilterActive}" Value="False">
-                        <Setter Property="Background" Value="{DynamicResource CardBgBrush}" />
-                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                        <Setter Property="controls:SegmentTrack.IsSelected" Value="True" />
                       </DataTrigger>
                     </Style.Triggers>
                   </Style>
@@ -162,7 +155,7 @@
                 <TextBlock>全部  <Run Text="{Binding TotalCount, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
               </Button>
               <Button Style="{StaticResource SegmentButton}" Tag="{Binding IsRunningFilterActive}"
-                      controls:ButtonAssist.CornerRadius="15" ToolTip="筛选运行中的应用"
+                      ToolTip="筛选运行中的应用"
                       Command="{Binding ToggleRunningFilterCommand}">
                 <StackPanel Orientation="Horizontal">
                   <Ellipse Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" Margin="0,0,6,0" />
@@ -170,14 +163,14 @@
                 </StackPanel>
               </Button>
             </StackPanel>
-          </Border>
+          </controls:SegmentTrack>
 
           <StackPanel Grid.Column="2" Orientation="Horizontal">
             <Button Style="{StaticResource ToolButton}" Click="OnOpenUpdates" Width="Auto" MinWidth="34" Margin="8,0,0,0"
                     ToolTip="更新中心 (Ctrl+U)" AutomationProperties.Name="更新中心">
               <StackPanel Orientation="Horizontal" Margin="6,0">
                 <TextBlock Text="&#xE896;" Style="{StaticResource IconGlyph}" />
-                <Border CornerRadius="8" Background="{DynamicResource AccentBrush}" Margin="4,0,0,0" Padding="5,0"
+                <Border CornerRadius="{StaticResource BadgeCornerRadius}" Background="{DynamicResource AccentBrush}" Margin="4,0,0,0" Padding="5,0"
                         Visibility="{Binding Updates.HasAvailable, Converter={StaticResource BooleanToVisibilityConverter}}">
                   <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource CardBgBrush}" Text="{Binding Updates.AvailableCount}" />
                 </Border>
@@ -256,7 +249,7 @@
               </Button.Style>
               <TextBlock Text="&#xE8C4;" Style="{StaticResource IconGlyph}" />
             </Button>
-            <Border Style="{StaticResource SegmentTrack}">
+            <controls:SegmentTrack>
               <StackPanel Orientation="Horizontal">
                 <Button Style="{StaticResource SegmentButton}" Tag="{Binding IsListView}" Click="OnSelectView"
                         ToolTip="列表视图" AutomationProperties.Name="列表视图">
@@ -273,7 +266,7 @@
                   </StackPanel>
                 </Button>
               </StackPanel>
-            </Border>
+            </controls:SegmentTrack>
           </StackPanel>
         </Grid>
 
@@ -409,7 +402,7 @@
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Border Width="64"
                         Height="64"
-                        CornerRadius="16"
+                        CornerRadius="{StaticResource CardCornerRadius}"
                         Background="{DynamicResource HoverBgBrush}"
                         HorizontalAlignment="Center">
                   <TextBlock Text="&#xECAA;" Style="{StaticResource IconGlyph}" FontSize="30" Foreground="{DynamicResource AccentBrush}" />
@@ -438,7 +431,7 @@
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Border Width="60"
                         Height="60"
-                        CornerRadius="15"
+                        CornerRadius="{StaticResource CardCornerRadius}"
                         Background="{DynamicResource HoverBgBrush}"
                         HorizontalAlignment="Center">
                   <TextBlock Text="&#xE721;" Style="{StaticResource IconGlyph}" FontSize="26" Foreground="{DynamicResource SecondaryTextBrush}" />

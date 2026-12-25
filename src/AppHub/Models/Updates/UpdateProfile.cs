@@ -13,6 +13,7 @@ public sealed class UpdateSettings
 	public bool CheckOnStartup { get; set; } = true;
 	public bool IncludePrerelease { get; set; }
 	public int BackupCount { get; set; } = 1;
+	public string GitHubProxy { get; set; } = "";
 }
 
 public sealed class AssetMatchRule
@@ -61,7 +62,19 @@ public sealed class UpdateProfile
 	}
 }
 
-public sealed record UpdateAsset(string Name, string Url, long Size, string? Digest = null);
+public sealed record UpdateAsset(string Name, string Url, long Size, string? Digest = null, long Id = 0)
+{
+	public string SizeText => Size switch
+	{
+		<= 0 => "大小未知",
+		< 1024 => $"{Size} B",
+		< 1048576 => $"{Size / 1024d:0.#} KB",
+		< 1073741824 => $"{Size / 1048576d:0.#} MB",
+		_ => $"{Size / 1073741824d:0.##} GB"
+	};
+
+	public override string ToString() => $"{Name} ({SizeText})";
+}
 
 public sealed class UpdateCandidate
 {

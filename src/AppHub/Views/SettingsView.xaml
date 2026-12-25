@@ -5,6 +5,7 @@
              xmlns:system="clr-namespace:System;assembly=mscorlib"
              xmlns:viewModels="clr-namespace:AppHub.ViewModels"
              xmlns:models="clr-namespace:AppHub.Models"
+             xmlns:controls="clr-namespace:AppHub.Controls"
              Loaded="OnLoaded">
   <FrameworkElement.DataContext>
     <viewModels:SettingsViewModel />
@@ -85,37 +86,23 @@
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="应用主题" Style="{StaticResource RowTitle}" />
                   </StackPanel>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <RadioButton Content="浅色模式"
-                                 GroupName="AppThemeSelector"
-                                 Click="OnLightThemeClick">
-                      <RadioButton.Style>
-                        <Style TargetType="{x:Type RadioButton}" BasedOn="{StaticResource FilterChipRadioButton}">
-                          <Setter Property="IsChecked" Value="False" />
-                          <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsDarkMode}" Value="False">
-                              <Setter Property="IsChecked" Value="True" />
-                            </DataTrigger>
-                          </Style.Triggers>
-                        </Style>
-                      </RadioButton.Style>
-                    </RadioButton>
-                    <RadioButton Content="深色模式"
-                                 GroupName="AppThemeSelector"
-                                 Margin="0"
-                                 Click="OnDarkThemeClick">
-                      <RadioButton.Style>
-                        <Style TargetType="{x:Type RadioButton}" BasedOn="{StaticResource FilterChipRadioButton}">
-                          <Setter Property="IsChecked" Value="False" />
-                          <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsDarkMode}" Value="True">
-                              <Setter Property="IsChecked" Value="True" />
-                            </DataTrigger>
-                          </Style.Triggers>
-                        </Style>
-                      </RadioButton.Style>
-                    </RadioButton>
-                  </StackPanel>
+                  <controls:SegmentTrack Grid.Column="1">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Content="浅色模式" GroupName="AppThemeSelector" Click="OnLightThemeClick">
+                        <RadioButton.Style>
+                          <Style TargetType="RadioButton" BasedOn="{StaticResource SegmentRadio}">
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsDarkMode}" Value="False">
+                                <Setter Property="IsChecked" Value="True" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </RadioButton.Style>
+                      </RadioButton>
+                      <RadioButton Content="深色模式" GroupName="AppThemeSelector" Click="OnDarkThemeClick"
+                                   Style="{StaticResource SegmentRadio}" IsChecked="{Binding IsDarkMode, Mode=OneWay}" />
+                    </StackPanel>
+                  </controls:SegmentTrack>
                 </Grid>
 
                 <Separator Margin="0,14" Background="{DynamicResource BorderBrush}" />
@@ -134,12 +121,14 @@
                 <Separator Margin="0,16" Background="{DynamicResource BorderBrush}" />
 
                 <DockPanel>
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <RadioButton Content="浅色壁纸" GroupName="Wallpaper" Style="{StaticResource FilterChipRadioButton}"
-                                 IsChecked="{Binding IsEditingLightBackground, Mode=TwoWay}" />
-                    <RadioButton Content="深色壁纸" GroupName="Wallpaper" Style="{StaticResource FilterChipRadioButton}" Margin="0"
-                                 IsChecked="{Binding IsEditingDarkBackground, Mode=TwoWay}" />
-                  </StackPanel>
+                  <controls:SegmentTrack DockPanel.Dock="Right">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Content="浅色壁纸" GroupName="Wallpaper" Style="{StaticResource SegmentRadio}"
+                                   IsChecked="{Binding IsEditingLightBackground, Mode=TwoWay}" />
+                      <RadioButton Content="深色壁纸" GroupName="Wallpaper" Style="{StaticResource SegmentRadio}"
+                                   IsChecked="{Binding IsEditingDarkBackground, Mode=TwoWay}" />
+                    </StackPanel>
+                  </controls:SegmentTrack>
                   <TextBlock Text="壁纸与效果" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
                 </DockPanel>
                 <TextBlock Text="{Binding BackgroundThemeHint}">
@@ -497,6 +486,40 @@
                     <TextBlock Text="设为 0 不保留旧版；最多保留 20 个。" Style="{StaticResource RowDescription}" />
                   </StackPanel>
                   <TextBox Grid.Column="1" Width="72" VerticalAlignment="Center" Text="{Binding UpdateBackupCount, UpdateSourceTrigger=LostFocus}" />
+                </Grid>
+
+                <TextBlock Text="GitHub 更新代理" Style="{StaticResource RowTitle}" Margin="0,16,0,0" />
+                <TextBlock Text="用于检查更新和下载资源。支持 HTTP、HTTPS 和 SOCKS5，例如 http://127.0.0.1:7890。"
+                           Style="{StaticResource RowDescription}" />
+                <DockPanel Margin="0,8,0,0">
+                  <Button DockPanel.Dock="Right" Content="应用代理" Margin="8,0,0,0" Style="{StaticResource SecondaryButton}"
+                          Click="OnApplyGitHubProxy" />
+                  <Button x:Name="TestProxyButton" DockPanel.Dock="Right" Content="测试连接" Margin="8,0,0,0"
+                          Style="{StaticResource SecondaryButton}" Click="OnTestGitHubProxy"
+                          ToolTip="使用当前填写的代理，匿名测试 GitHub API 和发布包下载。不保存设置。" />
+                  <ComboBox x:Name="ProxyMode" Width="128" SelectedIndex="0" Margin="0,0,8,0" AutomationProperties.Name="GitHub 更新代理">
+                    <ComboBoxItem Content="系统代理" />
+                    <ComboBoxItem x:Name="CustomProxy" Content="自定义代理" />
+                  </ComboBox>
+                  <TextBox x:Name="ProxyAddress" IsEnabled="{Binding IsSelected, ElementName=CustomProxy}"
+                           AutomationProperties.Name="自定义代理地址" VerticalContentAlignment="Center"
+                           ToolTip="仅填写协议、主机和端口，请勿填写账号密码。" />
+                </DockPanel>
+
+                <Grid x:Name="ConnectionResults" Visibility="Collapsed" Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                  </Grid.RowDefinitions>
+                  <TextBlock Style="{StaticResource RowDescription}" Text="GitHub API" Margin="0,2,16,2" />
+                  <TextBlock Style="{StaticResource RowDescription}" Text="下载线路" Grid.Row="1" Margin="0,2,16,2" />
+                  <TextBlock x:Name="ApiResult" Grid.Column="1" Margin="0,2" TextWrapping="Wrap" FontSize="12.5" />
+                  <TextBlock x:Name="DownloadResult" Grid.Column="1" Grid.Row="1" Margin="0,2" TextWrapping="Wrap" FontSize="12.5"
+                             ToolTip="通过 GitHub CLI 公开发布包测试，耗时包含跳转和读取 ZIP 文件头。" />
                 </Grid>
 
                 <TextBlock Text="GitHub Token（可选）" Style="{StaticResource RowTitle}" Margin="0,16,0,0" />

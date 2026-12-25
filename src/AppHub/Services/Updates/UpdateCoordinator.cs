@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,7 +24,8 @@ public sealed partial class UpdateCoordinator : ObservableObject, IDisposable
 	private readonly UpdateStateStore _store;
 	private readonly PortableBackupService _backups;
 	private readonly UpdateCheckScheduler _scheduler;
-	private readonly UpdateDownloadService _downloads;
+	private HttpClient _http;
+	private UpdateDownloadService _downloads;
 	private readonly Dictionary<UpdateSource, IUpdateProvider> _providers;
 	private readonly SemaphoreSlim _install = new(1);
 	private readonly Dictionary<Guid, UpdateJob> _lookup = new();
@@ -53,11 +55,22 @@ public sealed partial class UpdateCoordinator : ObservableObject, IDisposable
 		_logger = logger;
 		_store = new UpdateStateStore(appDataRoot);
 		_backups = new PortableBackupService(appDataRoot);
-		_downloads = new UpdateDownloadService(_store.CacheRoot);
+		Uri? proxy = null;
+		try
+		{
+			proxy = GitHubHttp.ParseProxy(settings.GitHubProxy);
+		}
+		catch (ArgumentException)
+		{
+			_logger.Warn("GitHub 更新代理格式无效，已恢复系统代理。");
+			settings.GitHubProxy = "";
+		}
+		_http = GitHubHttp.CreateClient(proxy);
+		_downloads = new UpdateDownloadService(_store.CacheRoot, _store.GetToken, _http);
 		_scheduler = new UpdateCheckScheduler(this, settings, logger);
 		_providers = new()
 		{
-			[UpdateSource.GitHub] = new GitHubUpdateProvider(_store.CacheRoot, _store.GetToken),
+			[UpdateSource.GitHub] = new GitHubUpdateProvider(_store.CacheRoot, _store.GetToken, _http),
 			[UpdateSource.WinGet] = new WinGetUpdateProvider(),
 			[UpdateSource.Scoop] = new ScoopUpdateProvider(),
 			[UpdateSource.Manual] = new ManualUpdateProvider()
@@ -87,7 +100,22 @@ public sealed partial class UpdateCoordinator : ObservableObject, IDisposable
 			throw new InvalidOperationException("请等待当前更新任务完成后再更换凭据。");
 		}
 		_store.SetToken(token);
-		_providers[UpdateSource.GitHub] = new GitHubUpdateProvider(_store.CacheRoot, _store.GetToken);
+		_providers[UpdateSource.GitHub] = new GitHubUpdateProvider(_store.CacheRoot, _store.GetToken, _http);
+	}
+
+	public void SetGitHubProxy(string? address)
+	{
+		if (HasActiveJobs)
+		{
+			throw new InvalidOperationException("请等待检查和下载完成后再切换代理。");
+		}
+		Uri? proxy = GitHubHttp.ParseProxy(address);
+		var previous = _http;
+		_http = GitHubHttp.CreateClient(proxy);
+		_providers[UpdateSource.GitHub] = new GitHubUpdateProvider(_store.CacheRoot, _store.GetToken, _http);
+		_downloads = new UpdateDownloadService(_store.CacheRoot, _store.GetToken, _http);
+		_settings.GitHubProxy = proxy?.GetLeftPart(UriPartial.Authority) ?? "";
+		previous.Dispose();
 	}
 
 	public void SettingsChanged()
@@ -103,6 +131,8 @@ public sealed partial class UpdateCoordinator : ObservableObject, IDisposable
 			throw new InvalidOperationException("请先完成或取消更新并处理未恢复的事务。");
 		}
 		imported.Settings.Updates ??= new();
+		// An imported configuration must not reroute this machine's authenticated requests.
+		imported.Settings.Updates.GitHubProxy = _settings.GitHubProxy;
 		if (imported.Apps.Any(app => app == null || app.Id == Guid.Empty) ||
 			imported.Apps.Select(app => app.Id).Distinct().Count() != imported.Apps.Count)
 		{
@@ -387,6 +417,12 @@ public sealed partial class UpdateCoordinator : ObservableObject, IDisposable
 		{
 			job.Stage("操作已取消");
 		}
+		catch (UpdateRequestException ex)
+		{
+			job.Stage(ex.Message);
+			job.WriteLog(ex.Diagnostic);
+			_logger.Error($"GitHub update {job.App.Id} · {ex.Message} · {ex.Diagnostic}");
+		}
 		catch (Exception ex)
 		{
 			job.Stage("操作未完成 · " + ex.Message);
@@ -443,6 +479,7 @@ public sealed partial class UpdateCoordinator : ObservableObject, IDisposable
 		{
 			job.Cancel();
 		}
+		_http.Dispose();
 		// A commit runs entirely off-dispatcher, including its recovery journal.
 		if (IsCommitting)
 		{

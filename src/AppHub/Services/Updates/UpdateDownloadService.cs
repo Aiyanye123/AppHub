@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
@@ -9,16 +10,13 @@ using AppHub.Models.Updates;
 
 namespace AppHub.Services.Updates;
 
-internal sealed class UpdateDownloadService(string cacheRoot)
+internal sealed class UpdateDownloadService(string cacheRoot, Func<string?> getToken, HttpClient client)
 {
 	private const long MaxBytes = 8L * 1024 * 1024 * 1024;
-	private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
-	{
-		Timeout = TimeSpan.FromSeconds(60)
-	};
 	private readonly SemaphoreSlim _slots = new(2);
 
-	public async Task<string> DownloadAsync(UpdateProfile profile, UpdateAsset asset, IProgress<int> progress, CancellationToken token)
+	public async Task<string> DownloadAsync(UpdateProfile profile, UpdateAsset asset, IProgress<int> progress,
+		CancellationToken token, IProgress<string>? diagnostics = null)
 	{
 		if (!GitHubUpdateProvider.IsTrustedReleaseAssetUrl(profile.Repository, asset.Url) ||
 			!Uri.TryCreate(asset.Url, UriKind.Absolute, out var uri) ||
@@ -37,13 +35,15 @@ internal sealed class UpdateDownloadService(string cacheRoot)
 			PortablePaths.RejectLinks(folder);
 			Directory.CreateDirectory(folder);
 			string file = Path.Combine(folder, asset.Name);
-			using var response = await GetAsync(uri, token).ConfigureAwait(false);
+			var result = await OpenAssetAsync(client, getToken, profile.Repository, asset.Id, uri, token, diagnostics).ConfigureAwait(false);
+			using var response = result.Response;
+			Uri source = result.Source;
 			if (response.Content.Headers.ContentLength is long length && length != asset.Size)
 			{
-				throw new InvalidDataException("下载大小与发布记录不符。");
+				throw new UpdateRequestException("下载校验", source, $"文件大小与发布记录不符（{length} / {asset.Size} 字节）");
 			}
 			await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-			await SaveAsync(stream, file + ".partial", asset, progress, token).ConfigureAwait(false);
+			await SaveAsync(stream, source, file + ".partial", asset, progress, token).ConfigureAwait(false);
 			token.ThrowIfCancellationRequested();
 			File.Move(file + ".partial", file);
 			// Preserve the Internet security zone when the file system supports alternate streams.
@@ -59,36 +59,55 @@ internal sealed class UpdateDownloadService(string cacheRoot)
 		}
 	}
 
-	private static async Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken token)
+	internal static async Task<(HttpResponseMessage Response, Uri Source)> OpenAssetAsync(HttpClient client,
+		Func<string?> getToken, string repository, long assetId, Uri browserUrl,
+		CancellationToken token, IProgress<string>? diagnostics = null)
 	{
+		// Build the authenticated endpoint from the validated repository, never from a redirect.
+		Uri uri = browserUrl;
+		if (assetId > 0)
+		{
+			string repo = GitHubUpdateProvider.NormalizeRepository(repository);
+			uri = new Uri($"https://api.github.com/repos/{repo}/releases/assets/{assetId}");
+		}
 		for (int hop = 0; hop <= 5; hop++)
 		{
-			if (uri.Scheme != "https" || uri.UserInfo.Length != 0 || !uri.IsDefaultPort ||
+			bool api = hop == 0 && assetId > 0;
+			if (!api && (uri.Scheme != "https" || uri.UserInfo.Length != 0 || !uri.IsDefaultPort ||
 				uri.Host is not ("github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com"
-					or "github-releases.githubusercontent.com"))
+					or "github-releases.githubusercontent.com")))
 			{
-				throw new InvalidDataException("下载跳转到了未授权的网站。");
+				throw new UpdateRequestException("下载跳转", uri, "已拦截非 HTTPS 或未授权地址");
 			}
-			using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-			request.Headers.UserAgent.ParseAdd("AppHub/1.0");
-			var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-			if (response.StatusCode == System.Net.HttpStatusCode.OK)
+			using var request = api
+				? GitHubHttp.CreateApiRequest(uri, "application/octet-stream", getToken())
+				: new HttpRequestMessage(HttpMethod.Get, uri);
+			string stage = hop == 0 ? "请求发布资源" : $"下载跳转 {hop}";
+			var response = await GitHubHttp.SendAsync(client, request, stage, token).ConfigureAwait(false);
+			if (response.StatusCode == HttpStatusCode.OK)
 			{
-				return response;
+				return (response, uri);
 			}
 			using (response)
 			{
-				if ((int)response.StatusCode is < 300 or >= 400 || response.Headers.Location == null)
+				if (api && response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
 				{
-					throw new HttpRequestException($"下载失败 (HTTP {(int)response.StatusCode})");
+					diagnostics?.Report($"资源 API 返回 HTTP {(int)response.StatusCode}，改用公开发布链接。");
+					uri = browserUrl;
+					continue;
 				}
-				uri = new Uri(uri, response.Headers.Location);
+				if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) ||
+					response.Headers.Location == null || !Uri.TryCreate(uri, response.Headers.Location, out var next))
+				{
+					throw new UpdateRequestException(stage, uri, response.StatusCode);
+				}
+				uri = next;
 			}
 		}
-		throw new InvalidDataException("下载跳转次数过多。");
+		throw new UpdateRequestException("下载跳转", uri, "重定向次数过多");
 	}
 
-	private static async Task SaveAsync(Stream source, string path, UpdateAsset asset, IProgress<int> progress, CancellationToken token)
+	private static async Task SaveAsync(Stream source, Uri uri, string path, UpdateAsset asset, IProgress<int> progress, CancellationToken token)
 	{
 		await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
 		using var digest = string.IsNullOrWhiteSpace(asset.Digest) ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -101,7 +120,15 @@ internal sealed class UpdateDownloadService(string cacheRoot)
 			while (true)
 			{
 				timeout.CancelAfter(TimeSpan.FromSeconds(60));
-				int n = await source.ReadAsync(buffer.AsMemory(), timeout.Token).ConfigureAwait(false);
+				int n;
+				try
+				{
+					n = await source.ReadAsync(buffer.AsMemory(), timeout.Token).ConfigureAwait(false);
+				}
+				catch (Exception ex) when (!token.IsCancellationRequested && ex is IOException or HttpRequestException or OperationCanceledException)
+				{
+					throw new UpdateRequestException("读取下载数据", uri, ex);
+				}
 				if (n == 0)
 				{
 					break;
@@ -122,17 +149,13 @@ internal sealed class UpdateDownloadService(string cacheRoot)
 			}
 			if (total != asset.Size)
 			{
-				throw new InvalidDataException("下载不完整，请重试。");
+				throw new UpdateRequestException("读取下载数据", uri, $"下载不完整（{total} / {asset.Size} 字节）");
 			}
 			if (digest != null && !string.Equals("sha256:" + Convert.ToHexString(digest.GetHashAndReset()),
 				asset.Digest, StringComparison.OrdinalIgnoreCase))
 			{
 				throw new InvalidDataException("发布摘要不匹配或不支持，已阻止使用此文件。");
 			}
-		}
-		catch (OperationCanceledException) when (!token.IsCancellationRequested)
-		{
-			throw new IOException("下载超时，请重试。");
 		}
 		finally
 		{

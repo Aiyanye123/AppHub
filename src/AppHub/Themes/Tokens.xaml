@@ -6,7 +6,7 @@
   <FontFamily x:Key="AppFont">Segoe UI Variable, Segoe UI, Microsoft YaHei UI</FontFamily>
   <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-  <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
+  <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
   <CornerRadius x:Key="CardCornerRadius">12</CornerRadius>
   <CornerRadius x:Key="BadgeCornerRadius">6</CornerRadius>
 
@@ -15,7 +15,7 @@
       <Setter.Value>
         <ControlTemplate>
           <Border Margin="-2"
-                  CornerRadius="10"
+                  CornerRadius="8"
                   BorderBrush="{DynamicResource AccentBrush}"
                   BorderThickness="2"
                   SnapsToDevicePixels="True" />
@@ -35,18 +35,17 @@
     <Setter Property="Background" Value="{DynamicResource ProgramCardBgBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}" />
   </Style>
 
   <Style x:Key="MainPanel" TargetType="{x:Type Border}" BasedOn="{StaticResource PanelBorder}">
-    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="BorderBrush" Value="{DynamicResource PanelStrokeBrush}" />
   </Style>
 
   <!-- Shadow only the outline so the wallpaper stays visible through the panel. -->
   <Style x:Key="PanelShadow" TargetType="{x:Type Border}">
     <Setter Property="IsHitTestVisible" Value="False" />
-    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}" />
     <Setter Property="BorderThickness" Value="2" />
     <Setter Property="BorderBrush" Value="#24092142" />
     <Setter Property="Effect">

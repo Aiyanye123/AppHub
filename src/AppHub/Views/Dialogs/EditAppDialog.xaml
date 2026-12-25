@@ -286,7 +286,8 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
-                      <ComboBox x:Name="UpdateAssetsComboBox" DisplayMemberPath="Name" />
+                      <ComboBox x:Name="UpdateAssetsComboBox" ItemTemplate="{StaticResource UpdateAssetTemplate}"
+                                ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}" />
                       <Button Grid.Column="1"
                               Margin="8,0,0,0"
                               Content="记住资产"

@@ -21,7 +21,7 @@
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
-    <Setter Property="controls:ButtonAssist.CornerRadius" Value="8" />
+    <Setter Property="controls:ButtonAssist.CornerRadius" Value="{StaticResource ControlCornerRadius}" />
     <Setter Property="Template">
       <Setter.Value>
         <system:ControlTemplate TargetType="{x:Type system:Button}">
@@ -166,22 +166,72 @@
     <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
   </Style>
 
-  <Style x:Key="SegmentButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+  <Style TargetType="{x:Type controls:SegmentTrack}">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type controls:SegmentTrack}">
+          <Border CornerRadius="8" BorderThickness="1" Padding="3"
+                  BorderBrush="{DynamicResource SegmentStrokeBrush}" Background="{DynamicResource SegmentTrackBrush}">
+            <Grid>
+              <Canvas IsHitTestVisible="False">
+                <Border x:Name="PART_Indicator" CornerRadius="6" BorderThickness="1"
+                        BorderBrush="{DynamicResource SegmentEdgeBrush}" Background="{DynamicResource SegmentThumbBrush}">
+                  <Border.Effect>
+                    <DropShadowEffect Color="#07182E" BlurRadius="4" ShadowDepth="1" Direction="270" Opacity="0.13" />
+                  </Border.Effect>
+                </Border>
+              </Canvas>
+              <ContentPresenter />
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="SegmentItem" TargetType="ButtonBase">
+    <Setter Property="FontFamily" Value="{StaticResource AppFont}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
     <Setter Property="Padding" Value="12,0" />
-    <Setter Property="Height" Value="30" />
+    <Setter Property="Height" Value="28" />
     <Setter Property="FontSize" Value="13" />
-    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
-    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="controls:SegmentTrack.Ink" Value="{DynamicResource SubtleTextBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ButtonBase">
+          <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="controls:SegmentTrack.Ink" Value="{DynamicResource SecondaryTextBrush}" />
+      </Trigger>
+      <Trigger Property="controls:SegmentTrack.IsSelected" Value="True">
+        <Setter Property="controls:SegmentTrack.Ink" Value="{DynamicResource TextBrush}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style x:Key="SegmentButton" TargetType="Button" BasedOn="{StaticResource SegmentItem}">
     <Style.Triggers>
       <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
-        <Setter Property="Background" Value="{DynamicResource CardBgBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="controls:SegmentTrack.IsSelected" Value="True" />
       </DataTrigger>
     </Style.Triggers>
   </Style>
 
-  <!-- Chip / Segmented RadioButton Style -->
+  <Style x:Key="SegmentRadio" TargetType="RadioButton" BasedOn="{StaticResource SegmentItem}">
+    <Setter Property="controls:SegmentTrack.IsSelected" Value="{Binding IsChecked, RelativeSource={RelativeSource Self}}" />
+  </Style>
+
+  <!-- Group filter chips -->
   <Style x:Key="FilterChipRadioButton" TargetType="{x:Type RadioButton}">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
@@ -200,7 +250,7 @@
                   Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="7"
+                  CornerRadius="{StaticResource ControlCornerRadius}"
                   Padding="{TemplateBinding Padding}"
                   SnapsToDevicePixels="True">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -223,6 +273,14 @@
   </Style>
 
   <!-- Unified ComboBox Item & ComboBox Style -->
+  <DataTemplate x:Key="UpdateAssetTemplate">
+    <DockPanel LastChildFill="True">
+      <TextBlock DockPanel.Dock="Right" Margin="5,0,0,0" Foreground="{DynamicResource SecondaryTextBrush}"
+                 Text="{Binding SizeText, StringFormat='({0})'}" />
+      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+    </DockPanel>
+  </DataTemplate>
+
   <Style x:Key="DefaultComboBoxItemStyle" TargetType="{x:Type ComboBoxItem}">
     <Setter Property="Padding" Value="10,8" />
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
@@ -273,7 +331,7 @@
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="8">
+                    CornerRadius="{StaticResource ControlCornerRadius}">
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
@@ -285,6 +343,7 @@
                                   HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                   Content="{TemplateBinding SelectionBoxItem}"
                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                  ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
                                   ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
                                   IsHitTestVisible="False" />
                 <TextBox Name="PART_EditableTextBox"
@@ -395,7 +454,7 @@
                          Background="{TemplateBinding Background}"
                          BorderBrush="{TemplateBinding BorderBrush}"
                          BorderThickness="{TemplateBinding BorderThickness}"
-                         CornerRadius="8"
+                         CornerRadius="{StaticResource ControlCornerRadius}"
                          SnapsToDevicePixels="True">
             <system:ScrollViewer Name="PART_ContentHost"
                                  Margin="{TemplateBinding Padding}"

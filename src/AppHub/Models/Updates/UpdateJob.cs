@@ -74,8 +74,12 @@ public sealed class UpdateJob : ObservableObject
 		State.Status is UpdateStatus.Available or UpdateStatus.Different or UpdateStatus.Unknown &&
 		(Profile.Source != UpdateSource.GitHub || Selection != null && Selection == ConfirmedAsset);
 	public bool IsManual => Profile.Source == UpdateSource.Manual;
-	public string Versions => string.IsNullOrEmpty(State.RemoteVersion) ? State.LocalVersion :
-		$"{(State.LocalVersion.Length > 0 ? State.LocalVersion : "未知")}  →  {State.RemoteVersion}";
+	public string Versions => State switch
+	{
+		{ RemoteVersion.Length: 0 } => State.LocalVersion,
+		{ LocalVersion.Length: 0 } => $"本地版本未知  ·  最新发布 {State.RemoteVersion}",
+		_ => $"{State.LocalVersion}  →  {State.RemoteVersion}"
+	};
 	public string Summary => State.Status switch
 		{
 			_ when NeedsConfirmation => "请重新确认本机更新设置",

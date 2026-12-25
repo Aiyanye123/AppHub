@@ -48,7 +48,7 @@ public partial class TrayQuickPanelWindow : Window
 		}
 		_dismissedInput = null;
 		_viewModel.Refresh(opening: true);
-		_placement.Prepare(this);
+		_placement.Prepare(this, 376, shadowMarginDip: 0);
 		_placement.Align();
 		Show();
 		_placement.Align();

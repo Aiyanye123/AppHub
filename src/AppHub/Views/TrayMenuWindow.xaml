@@ -2,19 +2,20 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:AppHub.Controls"
+        xmlns:views="clr-namespace:AppHub.Views"
         Title="AppHub 应用菜单" Width="248" SizeToContent="Height" WindowStartupLocation="Manual"
         ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize" WindowStyle="None"
         AllowsTransparency="True" Background="Transparent" UseLayoutRounding="True"
         PreviewKeyDown="OnMenuKeyDown" Deactivated="OnDeactivated">
   <Window.Resources>
     <Style x:Key="MenuSurface" TargetType="Border" BasedOn="{StaticResource PanelBorder}">
-      <Setter Property="Margin" Value="8" />
+      <Setter Property="Margin" Value="{x:Static views:TrayMenuWindow.SurfaceMargin}" />
       <Setter Property="Padding" Value="5" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Background" Value="{DynamicResource CardBgBrush}" />
       <Setter Property="Effect">
         <Setter.Value>
-          <DropShadowEffect Color="#091D39" BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.22" />
+          <DropShadowEffect Color="#091D39" BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.20" />
         </Setter.Value>
       </Setter>
     </Style>

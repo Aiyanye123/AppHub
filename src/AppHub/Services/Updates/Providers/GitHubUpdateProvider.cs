@@ -20,13 +20,12 @@ namespace AppHub.Services.Updates;
 public sealed class GitHubUpdateProvider : IUpdateProvider
 {
 	private const int MaxRateLimitAttempts = 4;
-	private static readonly HttpClient SharedClient = CreateHttpClient();
+	private static readonly HttpClient SharedClient = GitHubHttp.CreateClient(null);
 	private readonly HttpClient _client;
 	private static readonly SemaphoreSlim GlobalRequestLock = new SemaphoreSlim(1, 1);
 	private static readonly object RateLimitSync = new object();
 	private static readonly Regex OwnerPattern = new Regex(@"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 	private static readonly Regex RepositoryPattern = new Regex(@"^[A-Za-z0-9_.-]{1,100}$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
-	private static readonly Regex TokenPattern = new Regex(@"^[A-Za-z0-9_.-]+$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 	private static readonly Regex TokenizeAssetName = new Regex(@"[A-Za-z][A-Za-z0-9+.-]*", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 	private static readonly string[] InstallerExtensions = { ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle" };
 	private static readonly string[] PortableExtensions = { ".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tar.xz", ".tgz", ".txz" };
@@ -377,15 +376,7 @@ public sealed class GitHubUpdateProvider : IUpdateProvider
 		Uri requestUri = new Uri("https://api.github.com/repos/" + repository + "/releases?per_page=100", UriKind.Absolute);
 		for (int attempt = 0; attempt < MaxRateLimitAttempts; attempt++)
 		{
-			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, requestUri);
-			request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-			request.Headers.UserAgent.ParseAdd("AppHub-UpdateChecker/1.0");
-			request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
-			string? tokenValue = _getToken()?.Trim();
-			if (!string.IsNullOrEmpty(tokenValue) && TokenPattern.IsMatch(tokenValue))
-			{
-				request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenValue);
-			}
+			using var request = GitHubHttp.CreateApiRequest(requestUri, "application/vnd.github+json", _getToken());
 
 			if (cached?.ETag is string etag && EntityTagHeaderValue.TryParse(etag, out EntityTagHeaderValue? entityTag))
 			{
@@ -396,7 +387,7 @@ public sealed class GitHubUpdateProvider : IUpdateProvider
 				request.Headers.IfModifiedSince = lastModified;
 			}
 
-			using HttpResponseMessage response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+			using HttpResponseMessage response = await GitHubHttp.SendAsync(_client, request, "检查发布", token).ConfigureAwait(false);
 			if (response.StatusCode == HttpStatusCode.NotModified)
 			{
 				if (cached != null)
@@ -422,7 +413,10 @@ public sealed class GitHubUpdateProvider : IUpdateProvider
 				continue;
 			}
 
-			response.EnsureSuccessStatusCode();
+			if (!response.IsSuccessStatusCode)
+			{
+				throw new UpdateRequestException("检查发布", requestUri, response.StatusCode);
+			}
 			string body = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
 			var record = new CacheRecord(body, response.Headers.ETag?.ToString(), response.Content.Headers.LastModified);
 			await WriteCacheAsync(metadataPath, releasesDirectory, cacheKey, record, token).ConfigureAwait(false);
@@ -516,7 +510,8 @@ public sealed class GitHubUpdateProvider : IUpdateProvider
 					string? digest = GetNullableString(assetElement, "digest");
 					if (name.Length > 0 && url.Length > 0)
 					{
-						assets.Add(new UpdateAsset(name, url, size, digest));
+						long.TryParse(GetString(assetElement, "id"), NumberStyles.None, CultureInfo.InvariantCulture, out long assetId);
+						assets.Add(new UpdateAsset(name, url, size, digest, assetId));
 					}
 				}
 			}
@@ -535,13 +530,6 @@ public sealed class GitHubUpdateProvider : IUpdateProvider
 		}
 
 		return releases.OrderByDescending(release => release.Timestamp ?? DateTimeOffset.MinValue).ThenBy(release => release.Order).ToList();
-	}
-
-	private static HttpClient CreateHttpClient()
-	{
-		HttpClient client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-		client.Timeout = TimeSpan.FromSeconds(30);
-		return client;
 	}
 
 	private static bool IsTrustedReleaseAssetUrl(string owner, string repository, string assetUrl)

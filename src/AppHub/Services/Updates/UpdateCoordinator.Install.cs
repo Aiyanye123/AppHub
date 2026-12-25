@@ -73,7 +73,7 @@ public sealed partial class UpdateCoordinator
 					(UpdateMode.Installer, ".exe" or ".msi") => new InstallerUpdateApplier(),
 					_ => new DownloadOnlyApplier()
 				};
-				job.Stage($"下载 {asset.Name} · {asset.Size / 1048576.0:F1} MB");
+				job.Stage($"下载 {asset.Name} · {asset.SizeText}");
 				var progress = new Progress<int>(value =>
 				{
 					if (job.Cancellation?.Token == token && job.Message.StartsWith("下载 ", StringComparison.Ordinal))
@@ -81,7 +81,7 @@ public sealed partial class UpdateCoordinator
 						job.SetProgress(value);
 					}
 				});
-				file = await _downloads.DownloadAsync(app.Update!, asset, progress, token);
+				file = await _downloads.DownloadAsync(app.Update!, asset, progress, token, new Progress<string>(job.WriteLog));
 				job.WriteLog(asset.Digest == null ? "下载完成 · 发布者未提供摘要" : "下载完成 · 摘要一致");
 			}
 			else

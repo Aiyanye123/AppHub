@@ -2,13 +2,17 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using AppHub.Infrastructure;
 using AppHub.Models;
+using AppHub.Services.Updates;
 using AppHub.ViewModels;
 using Microsoft.Win32;
 using WinForms = System.Windows.Forms;
@@ -18,10 +22,16 @@ namespace AppHub.Views;
 public partial class SettingsView : UserControl
 {
 	private SettingsViewModel ViewModel => (SettingsViewModel)base.DataContext;
+	private CancellationTokenSource? _connectionTest;
 
 	public SettingsView()
 	{
 		InitializeComponent();
+		ProxyAddress.Text = ViewModel.GitHubProxy;
+		ProxyMode.SelectedIndex = string.IsNullOrEmpty(ProxyAddress.Text) ? 0 : 1;
+		ProxyMode.SelectionChanged += (_, _) => ResetConnectionTest();
+		ProxyAddress.TextChanged += (_, _) => ResetConnectionTest();
+		Unloaded += (_, _) => ResetConnectionTest();
 		ViewModel.PropertyChanged += OnPreviewSettingChanged;
 		UpdateWallpaperPreview();
 	}
@@ -100,6 +110,102 @@ public partial class SettingsView : UserControl
 		}
 		int deleted = AppServices.Logger.DeleteAllLogs();
 		ToastService.ShowSuccess($"已清理 {deleted} 个日志文件。");
+	}
+
+	private void ResetConnectionTest()
+	{
+		_connectionTest?.Cancel();
+		_connectionTest = null;
+		TestProxyButton.Content = "测试连接";
+		ConnectionResults.Visibility = Visibility.Collapsed;
+	}
+
+	private string? SelectedProxyAddress()
+	{
+		if (CustomProxy.IsSelected && string.IsNullOrWhiteSpace(ProxyAddress.Text))
+		{
+			throw new ArgumentException("请填写自定义代理地址。");
+		}
+		return CustomProxy.IsSelected ? ProxyAddress.Text : null;
+	}
+
+	private async void OnTestGitHubProxy(object sender, RoutedEventArgs e)
+	{
+		if (_connectionTest != null)
+		{
+			ResetConnectionTest();
+			return;
+		}
+		using var cancel = new CancellationTokenSource();
+		try
+		{
+			using var client = GitHubHttp.CreateClient(GitHubHttp.ParseProxy(SelectedProxyAddress()));
+			_connectionTest = cancel;
+			TestProxyButton.Content = "取消测试";
+			ConnectionResults.Visibility = Visibility.Visible;
+			await Task.WhenAll(
+				MeasureConnectionAsync(ApiResult, client, GitHubConnectionTest.CheckApiAsync, cancel.Token),
+				MeasureConnectionAsync(DownloadResult, client, GitHubConnectionTest.CheckDownloadAsync, cancel.Token));
+		}
+		catch (ArgumentException ex)
+		{
+			ToastService.ShowWarning(ex.Message);
+		}
+		finally
+		{
+			if (_connectionTest == cancel)
+			{
+				_connectionTest = null;
+				TestProxyButton.Content = "测试连接";
+			}
+		}
+	}
+
+	private static async Task MeasureConnectionAsync(TextBlock output, HttpClient client,
+		Func<HttpClient, CancellationToken, Task<string>> probe, CancellationToken cancel)
+	{
+		output.SetResourceReference(ForegroundProperty, "SecondaryTextBrush");
+		output.Text = "测试中…";
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+		timeout.CancelAfter(TimeSpan.FromSeconds(15));
+		var timer = Stopwatch.StartNew();
+		string result;
+		bool success = false;
+		try
+		{
+			result = await probe(client, timeout.Token);
+			success = true;
+		}
+		catch (Exception ex)
+		{
+			result = ex switch
+			{
+				OperationCanceledException => "连接或读取超时（15 秒）",
+				JsonException => "未收到有效的 GitHub 数据，请检查代理拦截",
+				EndOfStreamException => "连接提前断开，文件头不完整",
+				UpdateRequestException or InvalidDataException => ex.Message,
+				_ => UpdateRequestException.Describe(ex)
+			};
+		}
+		if (!cancel.IsCancellationRequested)
+		{
+			output.SetResourceReference(ForegroundProperty, success ? "SuccessBrush" : "DangerBrush");
+			output.Text = $"{(success ? "可用" : "失败")} · {timer.ElapsedMilliseconds} ms · {result}";
+		}
+	}
+
+	private void OnApplyGitHubProxy(object sender, RoutedEventArgs e)
+	{
+		try
+		{
+			ViewModel.ApplyGitHubProxy(SelectedProxyAddress());
+			ProxyAddress.Text = ViewModel.GitHubProxy;
+			ToastService.ShowSuccess(CustomProxy.IsSelected ? "GitHub 更新已切换至自定义代理。" : "GitHub 更新已恢复系统代理。");
+		}
+		catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+		{
+			ToastService.ShowWarning(ex.Message);
+		}
 	}
 
 	private void OnSaveGitHubToken(object sender, RoutedEventArgs e)

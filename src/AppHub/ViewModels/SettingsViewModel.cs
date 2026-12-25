@@ -276,6 +276,14 @@ public sealed class SettingsViewModel : ViewModelBase
 
 	public string GitHubTokenStatus => AppServices.Updates.HasToken ? "已安全保存 Token" : "未设置 Token";
 
+	public string GitHubProxy => _updateSettings.GitHubProxy;
+
+	public void ApplyGitHubProxy(string? address)
+	{
+		AppServices.Updates.SetGitHubProxy(address);
+		AppServices.Storage.ScheduleSave(AppServices.Config);
+	}
+
 	public void SaveGitHubToken(string token)
 	{
 		if (string.IsNullOrWhiteSpace(token))
