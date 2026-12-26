@@ -14,9 +14,14 @@ namespace AppHub.Views;
 
 public partial class TrayQuickPanelWindow : Window
 {
+	public const double EntryHeight = 52;
+	private const int VisibleRows = 5;
+	public const double ListHeight = EntryHeight * VisibleRows;
+
 	private readonly TrayIconService _tray;
 	private readonly TrayQuickPanelViewModel _viewModel;
 	private readonly TrayPanelPlacement _placement = new();
+	private readonly TrayRowScroll _scroll = new();
 	private AppItemViewModel? _menuApp;
 	private bool _menuOpen;
 	private bool _dialogOpen;
@@ -28,7 +33,7 @@ public partial class TrayQuickPanelWindow : Window
 	internal TrayQuickPanelWindow(TrayIconService tray, OverviewViewModel overview)
 	{
 		_tray = tray;
-		_viewModel = new TrayQuickPanelViewModel(overview, tray);
+		_viewModel = new TrayQuickPanelViewModel(overview);
 		InitializeComponent();
 		DataContext = _viewModel;
 	}
@@ -48,6 +53,7 @@ public partial class TrayQuickPanelWindow : Window
 		}
 		_dismissedInput = null;
 		_viewModel.Refresh(opening: true);
+		_scroll.Seek(0);
 		_placement.Prepare(this, 376, shadowMarginDip: 0);
 		_placement.Align();
 		Show();
@@ -85,6 +91,32 @@ public partial class TrayQuickPanelWindow : Window
 		}
 		Entries.SelectedIndex = Math.Clamp(index, 0, Entries.Items.Count - 1);
 		Entries.ScrollIntoView(Entries.SelectedItem);
+	}
+
+	private void OnEntriesWheel(object sender, MouseWheelEventArgs e)
+	{
+		e.Handled = true;
+		if (_scroll.Maximum == 0)
+		{
+			return;
+		}
+		int previous = _scroll.Index;
+		_scroll.Scroll(e.Delta);
+		if (_scroll.Index != previous)
+		{
+			((ScrollViewer)sender).ScrollToVerticalOffset(_scroll.Index);
+		}
+	}
+
+	private void OnEntriesScrollChanged(object sender, ScrollChangedEventArgs e)
+	{
+		// Keep wheel steps aligned with keyboard navigation and scrollbar drags.
+		_scroll.SetRange((int)e.ExtentHeight, VisibleRows, reset: false);
+		int index = (int)e.VerticalOffset;
+		if (index != _scroll.Index)
+		{
+			_scroll.Seek(index);
+		}
 	}
 
 	private void OnPanelSizeChanged(object sender, SizeChangedEventArgs e)
@@ -158,18 +190,7 @@ public partial class TrayQuickPanelWindow : Window
 
 	private void OnSectionClick(object sender, RoutedEventArgs e)
 	{
-		if (sender == Frequent)
-		{
-			_viewModel.Section = QuickSection.Frequent;
-		}
-		else if (sender == Running)
-		{
-			_viewModel.Section = QuickSection.Running;
-		}
-		else
-		{
-			_viewModel.Section = QuickSection.All;
-		}
+		_viewModel.IsRunning = sender == Running;
 		SelectEntry(0);
 		Search.Focus();
 	}

@@ -1,53 +1,37 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using AppHub.Infrastructure;
 
 namespace AppHub.ViewModels;
-
-internal enum QuickSection
-{
-	Frequent,
-	Running,
-	All
-}
 
 internal sealed class TrayQuickPanelViewModel : ViewModelBase
 {
 	private readonly OverviewViewModel _overview;
-	private readonly TrayIconService _tray;
-	private IReadOnlyList<AppItemViewModel> _frequent = Array.Empty<AppItemViewModel>();
 	private IReadOnlyList<AppItemViewModel> _items = Array.Empty<AppItemViewModel>();
 	private IReadOnlyList<string> _groups = Array.Empty<string>();
-	private QuickSection _section;
+	private bool _isRunning;
 	private int _runningCount;
 	private string _query = string.Empty;
 	private string _group = OverviewViewModel.AllGroupsOption;
 
-	public TrayQuickPanelViewModel(OverviewViewModel overview, TrayIconService tray)
+	public TrayQuickPanelViewModel(OverviewViewModel overview)
 	{
 		_overview = overview;
-		_tray = tray;
 	}
 
 	public IReadOnlyList<AppItemViewModel> Items => _items;
 	public IReadOnlyList<string> Groups => _groups;
 	public int RunningCount => _runningCount;
-	public bool ShowFrequent => AppServices.Config.Settings.TrayFrequentCount > 0;
-	public bool IsAll => Section == QuickSection.All;
-	public bool IsRunning => Section == QuickSection.Running;
-	public bool IsFrequent => Section == QuickSection.Frequent;
+	public bool IsAll => !IsRunning;
 
-	public QuickSection Section
+	public bool IsRunning
 	{
-		get => _section;
+		get => _isRunning;
 		set
 		{
-			if (SetProperty(ref _section, value))
+			if (SetProperty(ref _isRunning, value))
 			{
 				OnPropertyChanged(nameof(IsAll));
-				OnPropertyChanged(nameof(IsRunning));
-				OnPropertyChanged(nameof(IsFrequent));
 				Filter();
 			}
 		}
@@ -81,20 +65,11 @@ internal sealed class TrayQuickPanelViewModel : ViewModelBase
 	{
 		var apps = _overview.Apps;
 		SetProperty(ref _runningCount, apps.Count(app => app.IsRunning), nameof(RunningCount));
-		OnPropertyChanged(nameof(ShowFrequent));
-		_frequent = _tray.GetFrequentApps()
-			.Select(app => _overview.FindApp(app.Id))
-			.OfType<AppItemViewModel>()
-			.ToList();
 		if (opening)
 		{
 			Query = string.Empty;
 			Group = OverviewViewModel.AllGroupsOption;
-			Section = _frequent.Count > 0 ? QuickSection.Frequent : QuickSection.All;
-		}
-		else if (!ShowFrequent && IsFrequent)
-		{
-			Section = QuickSection.All;
+			IsRunning = false;
 		}
 
 		List<string> groups = _overview.GroupOptions.ToList();
@@ -118,11 +93,7 @@ internal sealed class TrayQuickPanelViewModel : ViewModelBase
 	private void Filter()
 	{
 		IEnumerable<AppItemViewModel> source = _overview.Apps;
-		if (IsFrequent)
-		{
-			source = _frequent;
-		}
-		else if (IsRunning)
+		if (IsRunning)
 		{
 			source = source.Where(app => app.IsRunning);
 		}
