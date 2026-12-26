@@ -122,7 +122,7 @@
             <TextBlock Text="{Binding Versions}" Foreground="{DynamicResource AccentBrush}" FontSize="17" Margin="0,9,0,0" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,10" />
             <StackPanel Visibility="{Binding HasAssets,Converter={StaticResource BooleanToVisibilityConverter}}">
-              <TextBlock Style="{StaticResource Hint}" Text="发布资源 · 首次使用请确认文件，后续按规则匹配" />
+              <TextBlock Style="{StaticResource Hint}" Text="发布资源 · 首次使用请确认文件，下载到启动程序所在目录" />
               <DockPanel Margin="0,6,0,10">
                 <Button DockPanel.Dock="Right" Content="确认资源" Style="{StaticResource SmallAction}" Click="OnConfirmAsset"
                         IsEnabled="{Binding Editable}" Margin="6,0,0,0" />

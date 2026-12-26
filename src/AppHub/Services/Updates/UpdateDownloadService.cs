@@ -6,19 +6,22 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using AppHub.Models;
 using AppHub.Models.Updates;
+using Microsoft.VisualBasic.FileIO;
 
 namespace AppHub.Services.Updates;
 
-internal sealed class UpdateDownloadService(string cacheRoot, Func<string?> getToken, HttpClient client)
+internal sealed class UpdateDownloadService(Func<string?> getToken, HttpClient client)
 {
 	private const long MaxBytes = 8L * 1024 * 1024 * 1024;
 	private readonly SemaphoreSlim _slots = new(2);
 
-	public async Task<string> DownloadAsync(UpdateProfile profile, UpdateAsset asset, IProgress<int> progress,
+	public async Task<string> DownloadAsync(ApplicationItem app, UpdateAsset asset, IProgress<int> progress,
 		CancellationToken token, IProgress<string>? diagnostics = null)
 	{
-		if (!GitHubUpdateProvider.IsTrustedReleaseAssetUrl(profile.Repository, asset.Url) ||
+		if (app.SourceType == SourceType.Folder || app.Update is not { } profile ||
+			!GitHubUpdateProvider.IsTrustedReleaseAssetUrl(profile.Repository, asset.Url) ||
 			!Uri.TryCreate(asset.Url, UriKind.Absolute, out var uri) ||
 			asset.Name.Length == 0 || asset.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
 			Path.GetFileName(asset.Name) != asset.Name || asset.Name.EndsWith('.') || asset.Name.EndsWith(' ') ||
@@ -27,14 +30,14 @@ internal sealed class UpdateDownloadService(string cacheRoot, Func<string?> getT
 			throw new InvalidDataException("下载来源、文件名或大小无效，请访问发布页。");
 		}
 		PortablePaths.RelativePath(asset.Name);
+		string target = PortablePaths.LocalPath(app.TargetPath);
+		string folder = Path.GetDirectoryName(target) ?? throw new IOException("请检查应用的目标路径。");
+		PortablePaths.RequireDirectory(folder);
+		string partial = Path.Combine(folder, $".apphub-{Guid.NewGuid():N}.partial");
 
 		await _slots.WaitAsync(token);
 		try
 		{
-			string folder = Path.Combine(cacheRoot, "downloads", Guid.NewGuid().ToString("N"));
-			PortablePaths.RejectLinks(folder);
-			Directory.CreateDirectory(folder);
-			string file = Path.Combine(folder, asset.Name);
 			var result = await OpenAssetAsync(client, getToken, profile.Repository, asset.Id, uri, token, diagnostics).ConfigureAwait(false);
 			using var response = result.Response;
 			Uri source = result.Source;
@@ -43,20 +46,63 @@ internal sealed class UpdateDownloadService(string cacheRoot, Func<string?> getT
 				throw new UpdateRequestException("下载校验", source, $"文件大小与发布记录不符（{length} / {asset.Size} 字节）");
 			}
 			await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-			await SaveAsync(stream, source, file + ".partial", asset, progress, token).ConfigureAwait(false);
-			token.ThrowIfCancellationRequested();
-			File.Move(file + ".partial", file);
-			// Preserve the Internet security zone when the file system supports alternate streams.
-			if (new DriveInfo(Path.GetPathRoot(file)!).DriveFormat == "NTFS")
+			var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
+			try
 			{
-				await File.WriteAllTextAsync(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", token).ConfigureAwait(false);
+				await using (output)
+				{
+					await SaveAsync(stream, source, output, asset, progress, token).ConfigureAwait(false);
+				}
+				// Mark the download before exposing it under an executable name.
+				if (new DriveInfo(Path.GetPathRoot(target)!).DriveFormat == "NTFS")
+				{
+					await File.WriteAllTextAsync(partial + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", token).ConfigureAwait(false);
+				}
+				token.ThrowIfCancellationRequested();
+				return PublishFile(partial, target, asset.Name);
 			}
-			return file;
+			catch
+			{
+				if (File.Exists(partial))
+				{
+					FileSystem.DeleteFile(partial, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+				}
+				throw;
+			}
+		}
+		catch (UnauthorizedAccessException ex)
+		{
+			throw new IOException($"无法写入启动程序所在目录，请检查权限：{folder}", ex);
 		}
 		finally
 		{
 			_slots.Release();
 		}
+	}
+
+	private static string PublishFile(string partial, string target, string name)
+	{
+		string folder = Path.GetDirectoryName(target)!;
+		string stem = Path.GetFileNameWithoutExtension(name);
+		string extension = Path.GetExtension(name);
+		for (int i = 0; i < 10000; i++)
+		{
+			string file = Path.Combine(folder, i == 0 ? name : $"{stem} ({i}){extension}");
+			if (PortablePaths.Comparer.Equals(file, target) || PortablePaths.Attributes(file) != null)
+			{
+				continue;
+			}
+			try
+			{
+				File.Move(partial, file);
+				return file;
+			}
+			catch (IOException) when (PortablePaths.Attributes(file) != null)
+			{
+				// Another download claimed this name first.
+			}
+		}
+		throw new IOException($"同名文件过多，请整理目录：{folder}");
 	}
 
 	internal static async Task<(HttpResponseMessage Response, Uri Source)> OpenAssetAsync(HttpClient client,
@@ -107,9 +153,8 @@ internal sealed class UpdateDownloadService(string cacheRoot, Func<string?> getT
 		throw new UpdateRequestException("下载跳转", uri, "重定向次数过多");
 	}
 
-	private static async Task SaveAsync(Stream source, Uri uri, string path, UpdateAsset asset, IProgress<int> progress, CancellationToken token)
+	private static async Task SaveAsync(Stream source, Uri uri, FileStream file, UpdateAsset asset, IProgress<int> progress, CancellationToken token)
 	{
-		await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
 		using var digest = string.IsNullOrWhiteSpace(asset.Digest) ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 		byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);

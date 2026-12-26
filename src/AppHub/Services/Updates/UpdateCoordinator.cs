@@ -66,7 +66,7 @@ public sealed partial class UpdateCoordinator : ObservableObject, IDisposable
 			settings.GitHubProxy = "";
 		}
 		_http = GitHubHttp.CreateClient(proxy);
-		_downloads = new UpdateDownloadService(_store.CacheRoot, _store.GetToken, _http);
+		_downloads = new UpdateDownloadService(_store.GetToken, _http);
 		_scheduler = new UpdateCheckScheduler(this, settings, logger);
 		_providers = new()
 		{
@@ -113,7 +113,7 @@ public sealed partial class UpdateCoordinator : ObservableObject, IDisposable
 		var previous = _http;
 		_http = GitHubHttp.CreateClient(proxy);
 		_providers[UpdateSource.GitHub] = new GitHubUpdateProvider(_store.CacheRoot, _store.GetToken, _http);
-		_downloads = new UpdateDownloadService(_store.CacheRoot, _store.GetToken, _http);
+		_downloads = new UpdateDownloadService(_store.GetToken, _http);
 		_settings.GitHubProxy = proxy?.GetLeftPart(UriPartial.Authority) ?? "";
 		previous.Dispose();
 	}

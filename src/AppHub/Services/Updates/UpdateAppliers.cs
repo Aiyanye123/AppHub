@@ -32,10 +32,8 @@ internal sealed class DownloadOnlyApplier : IUpdateApplier
 	public Task<UpdateOutcome> ApplyAsync(UpdateOperation operation)
 	{
 		operation.Token.ThrowIfCancellationRequested();
-		string directory = Path.GetDirectoryName(operation.File!)!;
-		using var process = Process.Start(new ProcessStartInfo(directory) { UseShellExecute = true });
-		operation.Job.WriteLog(directory);
-		return Task.FromResult(new UpdateOutcome("已打开下载目录，未修改已安装的程序。"));
+		using var process = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{operation.File}\""));
+		return Task.FromResult(new UpdateOutcome("已下载到启动程序所在目录：" + Path.GetFileName(operation.File)));
 	}
 }
 

@@ -52,7 +52,21 @@ public sealed class PortableBackupService(string appDataRoot)
 		string workspace = _store.Begin(transaction);
 		try
 		{
-			bool strippedShell = PortableZip.Extract(zip, PortableTransactionStore.Stage(workspace), setup.PackageEntry, token);
+			string stage = PortableTransactionStore.Stage(workspace);
+			bool strippedShell = PortableZip.Extract(zip, stage, setup.PackageEntry, token);
+			// The directory swap would otherwise leave the downloaded ZIP only in the old snapshot.
+			if (PortablePaths.Contains(setup.Root, zip))
+			{
+				string relative = PortablePaths.RelativePath(Path.GetRelativePath(setup.Root, zip));
+				if (!setup.PersistPaths.Any(path => PortablePaths.Contains(path, relative)))
+				{
+					token.ThrowIfCancellationRequested();
+					PortablePaths.RejectLinks(zip);
+					string destination = Path.Combine(stage, relative);
+					Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+					File.Copy(zip, destination, overwrite: false);
+				}
+			}
 			string heading = strippedShell ? "已解压更新包并移除一层外部目录。" : "已解压更新包。";
 			return CreatePlan(app, apps, transaction, workspace, setup.LaunchEntry, setup.PackageEntry, setup.PersistPaths, heading, token);
 		}

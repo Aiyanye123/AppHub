@@ -81,7 +81,8 @@ public sealed partial class UpdateCoordinator
 						job.SetProgress(value);
 					}
 				});
-				file = await _downloads.DownloadAsync(app.Update!, asset, progress, token, new Progress<string>(job.WriteLog));
+				file = await _downloads.DownloadAsync(app, asset, progress, token, new Progress<string>(job.WriteLog));
+				job.WriteLog("保存位置：" + file);
 				job.WriteLog(asset.Digest == null ? "下载完成 · 发布者未提供摘要" : "下载完成 · 摘要一致");
 			}
 			else
